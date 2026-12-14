@@ -770,7 +770,178 @@ const (
 	MsgDoctorCLIUnverified      MsgKey = "doctor_cli_unverified"
 )
 
+const (
+	MsgCrewBusy         MsgKey = "crew_busy"
+	MsgCrewStale        MsgKey = "crew_stale"
+	MsgCrewStopped      MsgKey = "crew_stopped"
+	MsgCrewCleared      MsgKey = "crew_cleared"
+	MsgCrewInterrupted  MsgKey = "crew_interrupted"
+	MsgCrewFailed       MsgKey = "crew_failed"
+	MsgCrewDeviceFailed MsgKey = "crew_devicefailed"
+	MsgCrewDone         MsgKey = "crew_done"
+	MsgCrewUseCode      MsgKey = "crew_usecode"
+	MsgCrewFeedback     MsgKey = "crew_feedback"
+	MsgCrewApprove      MsgKey = "crew_approve"
+	MsgCrewRevise       MsgKey = "crew_revise"
+	MsgCrewStop         MsgKey = "crew_stop"
+	MsgCrewDevice       MsgKey = "crew_device"
+	MsgCrewRunning      MsgKey = "crew_running"
+	MsgCrewReview       MsgKey = "crew_review"
+	MsgCrewQuestion     MsgKey = "crew_question"
+	MsgCrewQueued       MsgKey = "crew_queued"
+	MsgCrewIdle         MsgKey = "crew_idle"
+	MsgCrewUnknown      MsgKey = "crew_unknown"
+	MsgCrewHelp         MsgKey = "crew_help"
+)
+
 var messages = map[MsgKey]map[Language]string{
+	MsgCrewBusy: {
+		LangEnglish:            "This employee is busy. Use /status or wait.",
+		LangChinese:            "该员工正忙，请稍后再试或发送 /status。",
+		LangTraditionalChinese: "該員工正忙，請稍後再試或傳送 /status。",
+		LangJapanese:           "処理中です。/status で確認できます。",
+		LangSpanish:            "En curso. Consulta /status o inténtalo después.",
+	},
+	MsgCrewStale: {
+		LangEnglish:            "Expired or unrelated action. Use /status.",
+		LangChinese:            "操作已失效或不属于当前任务，请发送 /status。",
+		LangTraditionalChinese: "操作已失效或不屬於目前任務，請傳送 /status。",
+		LangJapanese:           "期限切れか別のタスクです。/status を確認してください。",
+		LangSpanish:            "Acción caducada o ajena. Consulta /status.",
+	},
+	MsgCrewStopped: {
+		LangEnglish:            "Paused. Use /resume to continue.",
+		LangChinese:            "已暂停，发送 /resume 继续。",
+		LangTraditionalChinese: "已暫停，傳送 /resume 繼續。",
+		LangJapanese:           "停止中。/resume で再開。",
+		LangSpanish:            "En pausa. Usa /resume.",
+	},
+	MsgCrewCleared: {
+		LangEnglish:            "Conversation cleared. Audit records retained.",
+		LangChinese:            "已清空对话，保留审批审计记录。",
+		LangTraditionalChinese: "已清空對話，保留審批記錄。",
+		LangJapanese:           "会話を消去し、承認履歴は保持しました。",
+		LangSpanish:            "Conversación borrada. Se conserva la auditoría.",
+	},
+	MsgCrewInterrupted: {
+		LangEnglish:            "Interrupted. Check changes before /resume.",
+		LangChinese:            "执行中断，核实已有改动后发 /resume 续做。",
+		LangTraditionalChinese: "執行中斷，核實已有變更後傳送 /resume。",
+		LangJapanese:           "中断しました。変更を確認後 /resume。",
+		LangSpanish:            "Interrumpido. Verifica los cambios antes de /resume.",
+	},
+	MsgCrewFailed: {
+		LangEnglish:            "Agent failed. Check the run and use /resume.",
+		LangChinese:            "模型执行失败，请核对运行记录，发送 /resume 重试。",
+		LangTraditionalChinese: "模型執行失敗，核對記錄後傳送 /resume。",
+		LangJapanese:           "実行失敗。ログを確認後 /resume。",
+		LangSpanish:            "Error del agente. Revisa el registro y usa /resume.",
+	},
+	MsgCrewDeviceFailed: {
+		LangEnglish:            "Device run blocked. Check the lease and evidence before /resume.",
+		LangChinese:            "设备验证受阻，请核对租约和证据后发送 /resume。",
+		LangTraditionalChinese: "裝置驗證受阻，請確認租約及證據後傳送 /resume。",
+		LangJapanese:           "端末検証を確認して /resume。",
+		LangSpanish:            "Verifica el dispositivo y las pruebas antes de /resume.",
+	},
+	MsgCrewDone: {
+		LangEnglish:            "Turn finished. Start another conversation with /new.",
+		LangChinese:            "本次执行已结束，发送 /new 开新对话。",
+		LangTraditionalChinese: "本次執行已結束，傳送 /new 開新對話。",
+		LangJapanese:           "完了。新しい会話は /new。",
+		LangSpanish:            "Ejecución finalizada. Inicia otra con /new.",
+	},
+	MsgCrewUseCode: {
+		LangEnglish:            "Approve with /approve %s or send /revise <feedback>.",
+		LangChinese:            "请点当前卡片批准，或发送 /approve %s；修改请发 /revise 修改意见。",
+		LangTraditionalChinese: "請點目前卡片批准，或傳送 /approve %s；修改請傳送 /revise 意見。",
+		LangJapanese:           "/approve %s で承認、/revise で変更。",
+		LangSpanish:            "Usa /approve %s para aprobar o /revise para revisar.",
+	},
+	MsgCrewFeedback: {
+		LangEnglish:            "What should change?",
+		LangChinese:            "请回复具体修改意见。",
+		LangTraditionalChinese: "請回覆修改意見。",
+		LangJapanese:           "変更点を教えてください。",
+		LangSpanish:            "¿Qué se debe cambiar?",
+	},
+	MsgCrewApprove: {
+		LangEnglish:            "Approve",
+		LangChinese:            "确认通过",
+		LangTraditionalChinese: "確認通過",
+		LangJapanese:           "承認",
+		LangSpanish:            "Aprobar",
+	},
+	MsgCrewRevise: {
+		LangEnglish:            "Request changes",
+		LangChinese:            "提出修改",
+		LangTraditionalChinese: "提出修改",
+		LangJapanese:           "変更依頼",
+		LangSpanish:            "Solicitar cambios",
+	},
+	MsgCrewStop: {
+		LangEnglish:            "Pause",
+		LangChinese:            "停止执行",
+		LangTraditionalChinese: "停止執行",
+		LangJapanese:           "一時停止",
+		LangSpanish:            "Pausar",
+	},
+	MsgCrewDevice: {
+		LangEnglish:            "Waiting for a device",
+		LangChinese:            "等待设备",
+		LangTraditionalChinese: "等待裝置",
+		LangJapanese:           "端末待ち",
+		LangSpanish:            "Esperando dispositivo",
+	},
+	MsgCrewRunning: {
+		LangEnglish:            "Running",
+		LangChinese:            "进行中",
+		LangTraditionalChinese: "進行中",
+		LangJapanese:           "実行中",
+		LangSpanish:            "En curso",
+	},
+	MsgCrewReview: {
+		LangEnglish:            "Awaiting approval",
+		LangChinese:            "等待审批",
+		LangTraditionalChinese: "等待審批",
+		LangJapanese:           "承認待ち",
+		LangSpanish:            "Pendiente de aprobación",
+	},
+	MsgCrewQuestion: {
+		LangEnglish:            "Awaiting reply",
+		LangChinese:            "等待回复",
+		LangTraditionalChinese: "等待回覆",
+		LangJapanese:           "回答待ち",
+		LangSpanish:            "Pendiente de respuesta",
+	},
+	MsgCrewQueued: {
+		LangEnglish:            "Queued",
+		LangChinese:            "排队中",
+		LangTraditionalChinese: "排隊中",
+		LangJapanese:           "待機中",
+		LangSpanish:            "En cola",
+	},
+	MsgCrewIdle: {
+		LangEnglish:            "Ready",
+		LangChinese:            "已就绪",
+		LangTraditionalChinese: "已就緒",
+		LangJapanese:           "準備完了",
+		LangSpanish:            "Listo",
+	},
+	MsgCrewUnknown: {
+		LangEnglish:            "model pending",
+		LangChinese:            "模型待确认",
+		LangTraditionalChinese: "模型待確認",
+		LangJapanese:           "モデル未確認",
+		LangSpanish:            "modelo pendiente",
+	},
+	MsgCrewHelp: {
+		LangEnglish:            "Start: /task <goal>\n/model codex|claude · /status · /stop · /resume [ID]\n/approve <ID> · /revise <...> · /sessions · /new · /clear_cur · /clear · /whoami",
+		LangChinese:            "发起需求：/task 需求内容\n/model codex|claude · /status · /stop · /resume [ID]\n/approve <ID> · /revise <...> · /sessions · /new · /clear_cur · /clear · /whoami",
+		LangTraditionalChinese: "發起需求：/task 需求內容\n/model codex|claude · /status · /stop · /resume [ID]\n/approve <ID> · /revise <...> · /sessions · /new · /clear_cur · /clear · /whoami",
+		LangJapanese:           "開始: /task 目標\n/model codex|claude · /status · /stop · /resume [ID]\n/approve <ID> · /revise <...> · /sessions · /new · /clear_cur · /clear · /whoami",
+		LangSpanish:            "Iniciar: /task objetivo\n/model codex|claude · /status · /stop · /resume [ID]\n/approve <ID> · /revise <...> · /sessions · /new · /clear_cur · /clear · /whoami",
+	},
 	MsgDaemonDefinitionEvidence: {
 		LangEnglish:            "Service definitions record installation intent, not the active process or effective environment. not_recorded may be inherited. Check runtime, authentication and delivery separately as the service owner; nothing was modified.",
 		LangChinese:            "服务定义仅记录安装意图，不代表活动进程或实际环境。not_recorded 可能来自继承。请以服务所属用户另查运行时、认证和投递；未修改任何内容。",

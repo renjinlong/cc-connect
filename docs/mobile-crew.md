@@ -1,0 +1,66 @@
+# Mobile Crew for TuiTui
+
+This is an optional, single-employee workflow. When disabled, the existing TuiTui
+adapter and normal cc-connect session routing are unchanged. When enabled, it
+owns private text conversations and interactive callbacks on that bot. It calls
+the registered Codex and Claude Code agent adapters, not an additional public API.
+Use a dedicated checkout and an explicit list of trusted accounts. Do not attach
+the same bot or database to multiple processes.
+
+Under the existing TuiTui platform options, set `group_policy = "disabled"`,
+`allow_from` to a comma-separated list of account IDs, and
+`mobile_crew_config` to an absolute path to an owner-only JSON file outside Git.
+Keep the bot credentials in the service environment. The JSON keys are:
+
+- `Employee`: unique display ID. `Language`: en, zh, zh-TW, ja or es.
+- `DB`: absolute private SQLite filename. `Work`: absolute checkout root.
+- `Codex`, `Claude`: absolute executable paths. Use wrappers that remove bot
+  credentials and any inherited control-plane tokens before starting the CLI.
+- `Pool` and `AgentFile`: optional private JSON paths. The former contains a
+  loopback HTTP `gateway` origin, `adb` executable path, and `devices` array
+  with device `id`, local ADB `address` and expected hardware `serial`. The
+  latter contains an agent `secret`, must be owner-only and must not be a
+  viewer or administrator credential.
+
+## Private conversation
+
+Send `/task <goal>` to open a development request. Ordinary chat is read-only.
+Each action has an employee, conversation, actor, and event ID. The dispatcher
+commits the action in SQLite before ACK. Only the owner may continue a request.
+Answer questions in the active conversation or use `/reply <question-id> <text>`.
+Review the full text before using the current card or `/approve <nonce>`.
+`/revise <feedback>` revises the current proposal. During plan review,
+`/revise spec <feedback>` invalidates both proposals. A bare yes is not an
+approval. Approval is distinct from granting an agent a tool permission.
+
+The writer is started only after both artifact digests and their approval
+records match. Neither engine receives elevated or unrestricted mode.
+A completed turn is not proof that tests passed or a change was delivered.
+The most recent conversation window, original goal and current artifacts
+travel with `/model codex` and `/model claude`. An in-flight engine switch
+applies after the current run. `/status` refreshes the card; `/stop` pauses.
+`/new` parks the previous conversation. `/sessions` lists recent IDs,
+`/resume [id]` restores a checkpoint. After interruption, reconcile the checkout
+before resuming. `/clear_cur` and `/clear` clear one or all of the sender's
+conversations for this employee, not audit records, third-party chat logs,
+project files, or evidence. Stop active execution before clearing.
+
+## Device tests
+
+An approved implementation can request Patrol by returning `PATROL` on its
+first line followed by relative `patrol_test/*_test.dart` paths. The controller
+waits for a physical Android lease, checks the registered ID, address and
+hardware identity, binds Patrol to that device, renews and releases it, and
+returns the exit code and private evidence path to the next agent turn.
+The worker must have local ADB access to the granted device. Cancellation
+stops the test process group on Unix. Expiry bounds a lost lease after a crash.
+Use dedicated test devices: physical-device reclamation can remove applications
+installed after enrollment. No device identifier or API credential is shipped
+with this extension.
+
+## Verification
+
+Run `go test ./platform/tuitui -run TestCrew`, `go test -race ./platform/tuitui -run TestCrew`,
+and `go test ./...`. The device tests use an isolated HTTP fixture and stub
+binaries. Verify delivery of cards and callbacks with a private test account
+and validate real E2E against an approved test device separately.

@@ -51,6 +51,9 @@ type replyContext struct {
 }
 
 type Platform struct {
+	crewFile              string
+	crew                  *crew
+	crewWG                sync.WaitGroup
 	appID                 string
 	appSecret             string
 	apiBase               string
@@ -147,7 +150,12 @@ func New(opts map[string]any) (core.Platform, error) {
 		pendingHistoryLimit = v
 	}
 
+	crewFile, _ := opts["mobile_crew_config"].(string)
+	if crewFile != "" && (strings.TrimSpace(allowFrom) == "" || strings.TrimSpace(allowFrom) == "*" || groupPolicy != "disabled") {
+		return nil, errors.New("mobile crew requires explicit private users and disabled groups")
+	}
 	return &Platform{
+		crewFile:              crewFile,
 		appID:                 appID,
 		appSecret:             appSecret,
 		apiBase:               strings.TrimRight(apiBase, "/"),
@@ -175,16 +183,39 @@ func (p *Platform) Start(handler core.MessageHandler) error {
 	p.handler = handler
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
+	if p.crewFile != "" {
+		cfg, err := loadCrewConfig(p.crewFile)
+		if err != nil {
+			cancel()
+			return fmt.Errorf("read mobile crew configuration: %w", err)
+		}
+		p.crew, err = openCrew(cfg)
+		if err != nil {
+			cancel()
+			return fmt.Errorf("open mobile crew: %w", err)
+		}
+		p.crewWG.Add(2)
+		go func() { defer p.crewWG.Done(); p.crew.runJobs(ctx) }()
+		go p.serveCrew(ctx)
+	}
 	go p.connectLoop(ctx)
 	return nil
 }
 
 func (p *Platform) Stop() error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	if p.stopping {
+		p.mu.Unlock()
+		return nil
+	}
 	p.stopping = true
 	if p.cancel != nil {
 		p.cancel()
+	}
+	p.mu.Unlock()
+	if p.crew != nil {
+		p.crewWG.Wait()
+		return p.crew.db.Close()
 	}
 	return nil
 }
@@ -370,8 +401,20 @@ func (p *Platform) handleFrame(ctx context.Context, conn *websocket.Conn, data [
 		slog.Warn("tuitui: failed to parse websocket frame", "error", err)
 		return
 	}
+	if p.crew != nil {
+		if err := p.persistFrame(data, &frame); err != nil {
+			slog.Error("tuitui: failed to persist event before ACK", "error", err)
+			if closeErr := conn.Close(); closeErr != nil {
+				slog.Warn("tuitui: reconnect failed", "error", closeErr)
+			}
+			return
+		}
+	}
 	if ack := frame.EventID(); ack != "" {
 		_ = conn.WriteJSON(map[string]string{"ack": ack})
+	}
+	if p.crew != nil {
+		return
 	}
 	if frame.Body.Event == "" {
 		return
