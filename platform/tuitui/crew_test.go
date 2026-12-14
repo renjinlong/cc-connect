@@ -145,3 +145,44 @@ func TestCrewCancelDuringApproval(t *testing.T) {
 		t.Fatal("late result revived stopped task")
 	}
 }
+
+func TestCrewInlineQuestionStopsWork(t *testing.T) {
+	c := newTestCrew(t, filepath.Join(t.TempDir(), "tasks.db"))
+	for _, reply := range []string{"ASK: command failed", "ASK：command failed", "**ASK:** command failed", "ASK\ncommand failed"} {
+		t.Run(reply, func(t *testing.T) {
+			job := &crewTask{Stage: "work", State: "running"}
+			c.next(job, reply)
+			if job.State != "question" || job.Pending == "" || job.Question != "command failed" {
+				t.Fatalf("question not preserved: %+v", job)
+			}
+		})
+	}
+}
+
+func TestCrewDeferredSwitchAndCardIsolation(t *testing.T) {
+	c := newTestCrew(t, filepath.Join(t.TempDir(), "tasks.db"))
+	deliver(t, c, "1", "alice", "/task implement search")
+	job, err := c.claim()
+	if err != nil || job == nil {
+		t.Fatal("run not claimed")
+	}
+	deliver(t, c, "2", "alice", "/model claude")
+	if currentJob(t, c).Engine != "codex" {
+		t.Fatal("changed an in-flight writer")
+	}
+	if err = c.complete(job, agentAnswer{Text: "ASK: What should be searched?"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	next := currentJob(t, c)
+	if next.Engine != "claude" || next.Pending == "" {
+		t.Fatal("handoff did not retain the question")
+	}
+	deliver(t, c, "3", "alice", "/reply stale guess")
+	if currentJob(t, c).State != "question" {
+		t.Fatal("answered old question")
+	}
+	deliver(t, c, "4", "alice", "/reply "+next.Pending+" titles")
+	if currentJob(t, c).State != "queued" {
+		t.Fatal("current question did not resume")
+	}
+}

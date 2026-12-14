@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 
@@ -225,11 +226,17 @@ func queueText(tx *sql.Tx, t *crewTask, s string) error {
 	}
 	return nil
 }
+
+var inlineQuestion = regexp.MustCompile(`(?i)^\s*[*# ]*ASK[* ]*[:：][* ]*`)
+
 func (c *crew) next(t *crewTask, message string) string {
+	if loc := inlineQuestion.FindStringIndex(message); loc != nil {
+		message = "ASK\n" + message[loc[1]:]
+	}
 	marker, body, _ := strings.Cut(message, "\n")
 	marker = strings.Trim(strings.TrimSpace(marker), "#*:：` ")
 	body = strings.TrimSpace(body)
-	if marker == "ASK" && body != "" {
+	if strings.EqualFold(marker, "ASK") && body != "" {
 		t.State = "question"
 		t.Pending = newID()
 		t.Question = body
