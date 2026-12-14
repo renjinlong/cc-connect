@@ -20,3 +20,8 @@ func preparePatrol(cmd *exec.Cmd) {
 	}
 	cmd.WaitDelay = 5 * time.Second
 }
+
+func crewProcessAlive(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err != syscall.ESRCH
+}

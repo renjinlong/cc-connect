@@ -73,11 +73,14 @@ func (p *Platform) crewInput(data []byte, frame *tuituiFrame) (crewInput, bool) 
 			return in, false
 		}
 		switch action.Command {
-		case "approve", "reject", "stop":
+		case "approve", "approve_mr", "reject", "stop":
 		default:
 			return in, false
 		}
 		text = "/" + action.Command + " " + action.Token
+		if action.Command == "approve_mr" {
+			text = "/approve " + action.Token + " mr"
+		}
 		in.CardID = a.MsgID
 		key = a.MsgID + ":" + text
 	default:
@@ -108,6 +111,11 @@ func (c *crew) render(t *crewTask) map[string]any {
 		title += " → " + t.NextEngine
 	}
 	status := fmt.Sprintf("%s · %s", strings.ToUpper(t.Stage), c.text.T(label[t.State]))
+	if t.Stopping {
+		status = c.text.T(core.MsgCrewStopping)
+	} else if t.Wait != "" {
+		status = c.text.T(core.MsgKey(t.Wait))
+	}
 	if t.Version > 0 {
 		status += fmt.Sprintf(" · v%d", t.Version)
 	}
@@ -121,6 +129,9 @@ func (c *crew) render(t *crewTask) map[string]any {
 	if t.State == "workspace" {
 		project = c.text.Tf(core.MsgCrewProjects, c.projectList())
 	}
+	if t.DevelopmentID != "" {
+		project = strings.TrimSpace(project + " · " + t.DevelopmentID)
+	}
 	goal := t.Goal
 	if goal == "" && t.Stage == "chat" {
 		for i := len(t.History) - 1; i >= 0; i-- {
@@ -130,7 +141,7 @@ func (c *crew) render(t *crewTask) map[string]any {
 			}
 		}
 	}
-	content := strings.Join(nonEmpty([]string{project, short(goal, 130), t.Progress, short(t.Question, 220)}), "\n")
+	content := strings.Join(nonEmpty([]string{project, short(goal, 130), t.Progress, short(t.Question, 220), c.activityText(t, time.Now())}), "\n")
 	var actions []map[string]any
 	button := func(cmd, token string, k core.MsgKey) {
 		actions = append(actions, map[string]any{"name": cmd, "text": c.text.T(k), "value": actionValue{Command: cmd, Token: token}})
@@ -138,19 +149,25 @@ func (c *crew) render(t *crewTask) map[string]any {
 	if t.State == "question" {
 		content += "\n/reply " + t.Pending + " …"
 	}
-	if t.State == "review" {
+	if t.State == "review" && t.Pending != "" {
 		button("approve", t.Pending, core.MsgCrewApprove)
+		if t.Stage == "plan" && t.offersDelivery() {
+			button("approve_mr", t.Pending, core.MsgCrewApproveMR)
+		}
 		button("reject", t.Pending, core.MsgCrewRevise)
 		content += "\n/approve " + t.Pending
+		if t.Stage == "plan" && t.offersDelivery() {
+			content += "\n/approve " + t.Pending + " mr"
+		}
 	}
-	if t.State == "running" {
+	if t.State == "running" && !t.Stopping {
 		button("stop", t.Run, core.MsgCrewStop)
 	}
 	card := map[string]any{
 		"head":    map[string]string{"text": title, "bgcolor": "#185ABD", "tcolor": "#FFFFFF"},
 		"body":    map[string]string{"title": status, "content": strings.TrimSpace(content)},
 		"summary": title + " · " + status,
-		"footer":  []map[string]string{{"text": c.cfg.Employee + " · @" + t.Owner + " · /status"}},
+		"footer":  []map[string]string{{"text": c.cfg.Employee + " · @" + t.Owner + " · /status · /detail"}},
 	}
 	if len(actions) > 0 {
 		card["action"] = actions
@@ -164,13 +181,12 @@ func short(s string, n int) string {
 	}
 	return s
 }
-func (p *Platform) sendCard(ctx context.Context, t *crewTask, existing string) (string, error) {
+func (p *Platform) sendCrewCard(ctx context.Context, user, existing string, card map[string]any) (string, error) {
 	path := "/robot/message/custom/send"
-	card := p.crew.render(t)
-	payload := map[string]any{"msgtype": "interactive", "interactive": card, "tousers": []string{t.Owner}}
+	payload := map[string]any{"msgtype": "interactive", "interactive": card, "tousers": []string{user}}
 	if existing != "" {
 		path = "/robot/message/custom/modify"
-		payload["tousers"] = []map[string]string{{"user": t.Owner, "msgid": existing}}
+		payload["tousers"] = []map[string]string{{"user": user, "msgid": existing}}
 	}
 	var result struct {
 		Code int    `json:"errcode"`
@@ -202,21 +218,26 @@ func (p *Platform) dispatchNotice(ctx context.Context, n notice) error {
 	if !n.Card {
 		return p.sendText(ctx, replyContext{chatID: n.User, chatType: chatTypeDirect}, n.Body)
 	}
-	t, err := getTask(c.db, "id=? AND owner=? AND active=1", n.Task, n.User)
+	t, err := getTask(c.db, "id=? AND owner=?", n.Task, n.User)
 	if err != nil || t == nil {
 		return err
 	}
+	key := firstNonEmpty(n.Key, t.cardKey())
+	card, err := c.noticeCard(t, n)
+	if err != nil || card == nil {
+		return err
+	}
 	var existing string
-	err = c.db.QueryRow("SELECT msg FROM cards WHERE task=?", t.cardKey()).Scan(&existing)
+	err = c.db.QueryRow("SELECT msg FROM cards WHERE task=?", key).Scan(&existing)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	id, err := p.sendCard(ctx, t, existing)
+	id, err := p.sendCrewCard(ctx, t.Owner, existing, card)
 	if err != nil {
 		return err
 	}
 	if existing == "" {
-		_, err = c.db.Exec("INSERT OR REPLACE INTO cards SELECT ?,? FROM tasks WHERE id=? AND active=1 AND COALESCE(json_extract(payload,'$.CardTurn'),'')=?", t.cardKey(), id, t.ID, t.CardTurn)
+		_, err = c.db.Exec("INSERT OR REPLACE INTO cards SELECT ?,? FROM tasks WHERE id=? AND owner=?", key, id, t.ID, n.User)
 	}
 	return err
 }
@@ -225,7 +246,7 @@ func (p *Platform) flush(ctx context.Context) error {
 	var id int64
 	var attempts int
 	db := p.crew.db
-	err := db.QueryRow("SELECT id,user,task,body,card,attempts FROM outbox WHERE due<=? ORDER BY id LIMIT 1", time.Now().Unix()).Scan(&id, &n.User, &n.Task, &n.Body, &n.Card, &attempts)
+	err := db.QueryRow("SELECT id,user,task,body,card,attempts,card_key FROM outbox WHERE due<=? ORDER BY priority DESC,id LIMIT 1", time.Now().Unix()).Scan(&id, &n.User, &n.Task, &n.Body, &n.Card, &attempts, &n.Key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -237,14 +258,20 @@ func (p *Platform) flush(ctx context.Context) error {
 	if err = p.dispatchNotice(deadline, n); err != nil {
 		slog.Warn("crew: delivery deferred", "attempt", attempts+1, "kind", fmt.Sprintf("%T", err))
 		if n.Card && attempts >= 2 {
-			t, e := getTask(db, "id=? AND active=1", n.Task)
+			t, e := getTask(db, "id=? AND owner=?", n.Task, n.User)
 			if e != nil {
 				return e
 			}
 			if t != nil {
-				card := p.crew.render(t)
-				_, e = db.Exec("UPDATE outbox SET body=?,card=0,attempts=0 WHERE id=?", fmt.Sprint(card["summary"])+"\n"+card["body"].(map[string]string)["content"], id)
-				return e
+				card, e := p.crew.noticeCard(t, n)
+				if e != nil {
+					return e
+				}
+				if card != nil {
+					body, _ := card["body"].(map[string]any)
+					_, e = db.Exec("UPDATE outbox SET body=?,card=0,attempts=0 WHERE id=?", fmt.Sprint(card["summary"])+"\n"+fmt.Sprint(body["content"]), id)
+					return e
+				}
 			}
 		} else {
 			_, e := db.Exec("UPDATE outbox SET attempts=attempts+1,due=? WHERE id=?", time.Now().Unix()+(1<<min(attempts, 6)), id)
@@ -267,14 +294,21 @@ func (p *Platform) serveCrew(ctx context.Context) {
 			if time.Since(last) >= 15*time.Second {
 				last = time.Now()
 				if t, err := p.crew.active(); err == nil && t != nil && t.State == "running" {
-					if err = p.crew.change(func(tx *sql.Tx) error { return enqueue(tx, notice{User: t.Owner, Task: t.ID, Card: true}) }); err != nil {
+					if err = p.crew.change(func(tx *sql.Tx) error {
+						job, e := getTask(tx, "id=? AND active=1 AND state='running'", t.ID)
+						if e != nil || job == nil {
+							return e
+						}
+						return p.crew.queueCards(tx, job)
+					}); err != nil {
 						slog.Warn("crew: heartbeat failed", "error", err)
 					}
 				}
 			}
-			if err := p.flush(ctx); err != nil {
-				slog.Warn("crew: outbox error", "error", err)
-			}
+		case <-p.crew.wake:
+		}
+		if err := p.flush(ctx); err != nil {
+			slog.Warn("crew: outbox error", "error", err)
 		}
 	}
 }

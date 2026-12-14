@@ -20,20 +20,26 @@ type crewProject struct {
 	Branch          string
 	Prepared        bool
 	AdditionalRoots []string
+	Delivery        *crewDeliveryConfig
 }
 
 type crewTarget struct {
 	Name, Repo, Branch, Base string
 	Prepared                 bool
 	AdditionalRoots          []string
+	AdditionalBases          map[string]string `json:",omitempty"`
 }
 
 var projectName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 var branchName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]{0,159}$`)
+var switchWorkShort = regexp.MustCompile(`^(?:请帮我|请|帮我)?\s*(?:切换到|切换至|切到|进入)\s*([^，,。？！?\r\n]+?)[，,：:]\s*(.+)$`)
 var switchWork = regexp.MustCompile(`^(?:请帮我|请|帮我)?\s*(?:切换到|切换至|切到|进入)\s*([^，,。？！?\r\n]+?)(?:的)?\s*工作区[，,。:：\s]*(.*)$`)
 
 func workspaceSwitch(text string) (name, question string, ok bool) {
 	parts := switchWork.FindStringSubmatch(text)
+	if len(parts) != 3 {
+		parts = switchWorkShort.FindStringSubmatch(text)
+	}
 	if len(parts) != 3 {
 		return "", "", false
 	}
@@ -69,6 +75,17 @@ func (c *crew) canonicalProject(name string) string {
 		}
 	}
 	return name
+}
+
+func proposalDifference(before, after string) (string, string) {
+	left, right := strings.Split(before, "\n"), strings.Split(after, "\n")
+	for len(left) > 0 && len(right) > 0 && left[0] == right[0] {
+		left, right = left[1:], right[1:]
+	}
+	for len(left) > 0 && len(right) > 0 && left[len(left)-1] == right[len(right)-1] {
+		left, right = left[:len(left)-1], right[:len(right)-1]
+	}
+	return strings.Join(left, "\n"), strings.Join(right, "\n")
 }
 
 var crewTaskID = regexp.MustCompile(`^[0-9a-f]{12}$`)
@@ -162,7 +179,27 @@ func (c *crew) chooseTarget(name, branch string) (*crewTarget, error) {
 			return nil, errors.New("prepared checkout is on a different branch")
 		}
 	}
-	return &crewTarget{Name: name, Repo: dir, Branch: branch, Base: base, Prepared: p.Prepared, AdditionalRoots: p.AdditionalRoots}, nil
+	target := &crewTarget{Name: name, Repo: dir, Branch: branch, Base: base, Prepared: p.Prepared}
+	if len(p.AdditionalRoots) > 0 {
+		target.AdditionalBases = make(map[string]string, len(p.AdditionalRoots))
+		for _, additional := range p.AdditionalRoots {
+			path, err := filepath.EvalSymlinks(additional)
+			if err != nil {
+				return nil, err
+			}
+			top, err := crewGit(ctx, path, "rev-parse", "--show-toplevel")
+			if err != nil || top != path || path == dir || target.AdditionalBases[path] != "" {
+				return nil, errors.New("invalid or duplicated additional Git root")
+			}
+			sha, err := crewGit(ctx, path, "rev-parse", "--verify", "HEAD")
+			if err != nil {
+				return nil, err
+			}
+			target.AdditionalRoots = append(target.AdditionalRoots, path)
+			target.AdditionalBases[path] = sha
+		}
+	}
+	return target, nil
 }
 
 func taskSelection(text string) (name, branch, goal string, ok bool) {

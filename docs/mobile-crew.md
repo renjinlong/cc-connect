@@ -78,3 +78,60 @@ Run `go test ./platform/tuitui -run TestCrew`, `go test -race ./platform/tuitui 
 and `go test ./...`. The device tests use an isolated HTTP fixture and stub
 binaries. Verify delivery of cards and callbacks with a private test account
 and validate real E2E against an approved test device separately.
+
+## Lifecycle, queues, and approval policy
+
+A chat turn has a separate progress card. A development task has a main card
+and each review has its own versioned action card. The inbox, state change
+and pending notification commit before ACK. A failed card delivery can
+fall back to text without replaying the task. Use /status or /detail without
+waiting for the agent. The runtime shows possible stalls based on model or
+tool events rather than periodic redraws; waiting on a workspace, device,
+decision, or explicit stop is distinct from a stalled execution.
+
+New tasks require manual Spec and Plan approval by default. The optional
+employee config `"RequireSpecPlanApproval": false` permits policy transitions
+for new requests only. It does not waive artifact creation, questions,
+tool permissions, or validation, and those transitions are not recorded
+as human decisions. Older manual requests remain manual. Re-enabling manual
+approval invalidates prior automatic decisions before the next write stage.
+
+Use /append for a supplement, /queue to list pending inputs, /apply ID to
+apply a supplement, /take ID to start a queued request, and /cancel_queued ID
+to discard a pending input. The original task is never replaced by an
+ordinary message while running. A supplement that changes an approved
+development request reopens review. The operator must reconcile a prepared
+checkout if its previous process or changes remain uncertain. An interruption
+does not transfer ownership of a dirty shared checkout.
+
+## Evidence and merge request receipts
+
+The controller stores Patrol evidence with the observed workspace fingerprint,
+requested test files, device identity, report and result. A match is scoped to
+that requested suite, not all acceptance criteria. A result on a previous
+fingerprint is not reported as verification of the new version.
+
+Delivery is optional. The per-project `Delivery` object is operator-controlled:
+`Origin` (HTTPS origin), `ProjectID`, `TokenFile`, `ReviewFile`,
+`RequiredPatrol` (required relative test files), and optional `TargetBranch`.
+The token and review files must be private, outside the checkout. The review
+JSON must supply `Task`, `SHA`, and `Decision: "passed"` from an independent
+review workflow. Do not permit model output to create that receipt. The Plan
+must declare `MR: yes` and the task owner must explicitly approve the MR option
+on that Plan. Policy approval does not include external write authorization.
+The source checkout must be the matching, already-published task branch.
+Additional changed repositories require their own registered targets and
+verified evidence. The extension has no merge or release path.
+
+Before creating an MR, the controller searches for a matching remote request
+and verifies the commit. If a POST outcome is uncertain, subsequent attempts
+only look up the result, including after restart. If any evidence or configured
+destination is missing, the card reports unconfirmed delivery rather than
+claiming success. Pipeline status is reported separately and only when linked
+to the submitted revision.
+
+Upgrades preserve the existing database. Back it up using SQLite's backup
+mechanism rather than copying the database file in WAL mode. Validate the
+upgrade on a copy first. If an upgraded service already handled new activity,
+reconcile its changes before rolling back; never restore a stale snapshot
+over the new activity.

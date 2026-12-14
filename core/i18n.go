@@ -771,27 +771,44 @@ const (
 )
 
 const (
-	MsgCrewBusy         MsgKey = "crew_busy"
-	MsgCrewStale        MsgKey = "crew_stale"
-	MsgCrewStopped      MsgKey = "crew_stopped"
-	MsgCrewCleared      MsgKey = "crew_cleared"
-	MsgCrewInterrupted  MsgKey = "crew_interrupted"
-	MsgCrewFailed       MsgKey = "crew_failed"
-	MsgCrewDeviceFailed MsgKey = "crew_devicefailed"
-	MsgCrewDone         MsgKey = "crew_done"
-	MsgCrewUseCode      MsgKey = "crew_usecode"
-	MsgCrewFeedback     MsgKey = "crew_feedback"
-	MsgCrewApprove      MsgKey = "crew_approve"
-	MsgCrewRevise       MsgKey = "crew_revise"
-	MsgCrewStop         MsgKey = "crew_stop"
-	MsgCrewDevice       MsgKey = "crew_device"
-	MsgCrewRunning      MsgKey = "crew_running"
-	MsgCrewReview       MsgKey = "crew_review"
-	MsgCrewQuestion     MsgKey = "crew_question"
-	MsgCrewQueued       MsgKey = "crew_queued"
-	MsgCrewIdle         MsgKey = "crew_idle"
-	MsgCrewUnknown      MsgKey = "crew_unknown"
-	MsgCrewHelp         MsgKey = "crew_help"
+	MsgCrewBusy            MsgKey = "crew_busy"
+	MsgCrewStale           MsgKey = "crew_stale"
+	MsgCrewStopped         MsgKey = "crew_stopped"
+	MsgCrewCleared         MsgKey = "crew_cleared"
+	MsgCrewInterrupted     MsgKey = "crew_interrupted"
+	MsgCrewFailed          MsgKey = "crew_failed"
+	MsgCrewDeviceFailed    MsgKey = "crew_devicefailed"
+	MsgCrewDone            MsgKey = "crew_done"
+	MsgCrewUseCode         MsgKey = "crew_usecode"
+	MsgCrewFeedback        MsgKey = "crew_feedback"
+	MsgCrewApprove         MsgKey = "crew_approve"
+	MsgCrewRevise          MsgKey = "crew_revise"
+	MsgCrewStop            MsgKey = "crew_stop"
+	MsgCrewDevice          MsgKey = "crew_device"
+	MsgCrewStallWarning    MsgKey = "crew_stallwarning"
+	MsgCrewStallCheck      MsgKey = "crew_stallcheck"
+	MsgCrewStalled         MsgKey = "crew_stalled"
+	MsgCrewStopping        MsgKey = "crew_stopping"
+	MsgCrewAccepted        MsgKey = "crew_accepted"
+	MsgCrewRecorded        MsgKey = "crew_recorded"
+	MsgCrewAutomatic       MsgKey = "crew_automatic"
+	MsgCrewQueuedInput     MsgKey = "crew_queuedinput"
+	MsgCrewQueuedTask      MsgKey = "crew_queuedtask"
+	MsgCrewCancelled       MsgKey = "crew_cancelled"
+	MsgCrewWorkspaceBusy   MsgKey = "crew_workspacebusy"
+	MsgCrewWorkspaceCheck  MsgKey = "crew_workspacecheck"
+	MsgCrewUnverified      MsgKey = "crew_unverified"
+	MsgCrewEvidenceStale   MsgKey = "crew_evidencestale"
+	MsgCrewApproveMR       MsgKey = "crew_approvemr"
+	MsgCrewDeliveryPending MsgKey = "crew_deliverypending"
+	MsgCrewMRReceipt       MsgKey = "crew_mrreceipt"
+	MsgCrewRunning         MsgKey = "crew_running"
+	MsgCrewReview          MsgKey = "crew_review"
+	MsgCrewQuestion        MsgKey = "crew_question"
+	MsgCrewQueued          MsgKey = "crew_queued"
+	MsgCrewIdle            MsgKey = "crew_idle"
+	MsgCrewUnknown         MsgKey = "crew_unknown"
+	MsgCrewHelp            MsgKey = "crew_help"
 )
 
 const (
@@ -927,6 +944,125 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "等待裝置",
 		LangJapanese:           "端末待ち",
 		LangSpanish:            "Esperando dispositivo",
+	},
+	MsgCrewStallWarning: {
+		LangEnglish:            "No recent progress",
+		LangChinese:            "暂时没有新进展",
+		LangTraditionalChinese: "暫時沒有新進展",
+		LangJapanese:           "新しい進捗なし",
+		LangSpanish:            "Sin progreso reciente",
+	},
+	MsgCrewStallCheck: {
+		LangEnglish:            "Service online; no recent execution events",
+		LangChinese:            "服务在线，暂无新的执行事件",
+		LangTraditionalChinese: "服務在線，尚無新的執行事件",
+		LangJapanese:           "サービス稼働中。新しい実行イベントなし",
+		LangSpanish:            "Servicio activo; sin nuevos eventos",
+	},
+	MsgCrewStalled: {
+		LangEnglish:            "Possible stall; check status or stop",
+		LangChinese:            "疑似停滞，可查看详情或停止",
+		LangTraditionalChinese: "疑似停滯，可查看詳情或停止",
+		LangJapanese:           "停止の可能性。状態の確認または停止",
+		LangSpanish:            "Posible bloqueo; consulta el estado o detén",
+	},
+	MsgCrewStopping: {
+		LangEnglish:            "Stopping, waiting for execution to exit",
+		LangChinese:            "正在停止，等待本轮退出",
+		LangTraditionalChinese: "正在停止，等待本輪退出",
+		LangJapanese:           "停止中。実行の終了待ち",
+		LangSpanish:            "Deteniendo; esperando el cierre",
+	},
+	MsgCrewAccepted: {
+		LangEnglish:            "Received; preparing the request",
+		LangChinese:            "已收到，正在准备",
+		LangTraditionalChinese: "已收到，正在準備",
+		LangJapanese:           "受信しました。準備中",
+		LangSpanish:            "Recibido; preparando la solicitud",
+	},
+	MsgCrewRecorded: {
+		LangEnglish:            "Decision recorded",
+		LangChinese:            "决定已记录",
+		LangTraditionalChinese: "決定已記錄",
+		LangJapanese:           "判断を記録しました",
+		LangSpanish:            "Decisión registrada",
+	},
+	MsgCrewAutomatic: {
+		LangEnglish:            "Policy advanced; not human approval",
+		LangChinese:            "按策略流转，非人工批准",
+		LangTraditionalChinese: "依策略流轉，非人工批准",
+		LangJapanese:           "ポリシーによる進行。手動承認ではありません",
+		LangSpanish:            "Avance por política; no es aprobación humana",
+	},
+	MsgCrewQueuedInput: {
+		LangEnglish:            "Queued as a supplement; review before use",
+		LangChinese:            "补充已入队，继续前会核对",
+		LangTraditionalChinese: "補充已排隊，繼續前會核對",
+		LangJapanese:           "補足を保留しました。使用前に確認",
+		LangSpanish:            "Suplemento en cola; revisar antes de usar",
+	},
+	MsgCrewQueuedTask: {
+		LangEnglish:            "Request queued; open it explicitly when ready",
+		LangChinese:            "新需求已排队，准备好后可明确领取",
+		LangTraditionalChinese: "新需求已排隊，準備好後可明確領取",
+		LangJapanese:           "依頼を保留しました。明示的に開始してください",
+		LangSpanish:            "Solicitud en cola; ábrela explícitamente",
+	},
+	MsgCrewCancelled: {
+		LangEnglish:            "Queue item cancelled",
+		LangChinese:            "已取消队列项",
+		LangTraditionalChinese: "已取消佇列項",
+		LangJapanese:           "キュー項目を取り消しました",
+		LangSpanish:            "Elemento de cola cancelado",
+	},
+	MsgCrewWorkspaceBusy: {
+		LangEnglish:            "Workspace busy; waiting for a write slot",
+		LangChinese:            "工作区占用中，等待写入槽",
+		LangTraditionalChinese: "工作區占用中，等待寫入槽",
+		LangJapanese:           "作業領域の書き込み待ち",
+		LangSpanish:            "Esperando acceso de escritura",
+	},
+	MsgCrewWorkspaceCheck: {
+		LangEnglish:            "Workspace requires reconciliation before continuing",
+		LangChinese:            "需核对工作区改动后再继续",
+		LangTraditionalChinese: "需核對工作區改動後再繼續",
+		LangJapanese:           "続行前に作業領域の整合性を確認してください",
+		LangSpanish:            "Verifica el espacio de trabajo antes de continuar",
+	},
+	MsgCrewUnverified: {
+		LangEnglish:            "Run finished; verification or delivery not confirmed",
+		LangChinese:            "本轮已结束，验证或交付待核实",
+		LangTraditionalChinese: "本輪已結束，驗證或交付待核實",
+		LangJapanese:           "実行終了。検証または納品は未確認",
+		LangSpanish:            "Ejecución finalizada; verificación o entrega sin confirmar",
+	},
+	MsgCrewEvidenceStale: {
+		LangEnglish:            "Workspace changed during or after validation; the result does not verify the current version",
+		LangChinese:            "验证期间或之后工作区变更，结果不证明当前版本",
+		LangTraditionalChinese: "驗證期間或之後工作區變更，結果不證明目前版本",
+		LangJapanese:           "検証中または検証後に変更。現在の版は未検証",
+		LangSpanish:            "Cambió el espacio; el resultado no verifica la versión actual",
+	},
+	MsgCrewApproveMR: {
+		LangEnglish:            "Approve Plan and allow MR",
+		LangChinese:            "批准计划并允许提 MR",
+		LangTraditionalChinese: "批准計畫並允許提 MR",
+		LangJapanese:           "計画と MR 作成を承認",
+		LangSpanish:            "Aprobar plan y permitir MR",
+	},
+	MsgCrewDeliveryPending: {
+		LangEnglish:            "MR not confirmed; check revision, evidence, independent review and existing request before resuming",
+		LangChinese:            "MR 待核实。继续前核对提交、证据、独立评审和远端已有请求",
+		LangTraditionalChinese: "MR 待核實。繼續前核對提交、證據、獨立評審和遠端既有請求",
+		LangJapanese:           "MR 未確認。コミット、証跡、独立レビュー、既存申請を確認",
+		LangSpanish:            "MR sin confirmar. Verifica commit, evidencia, revisión y solicitudes existentes",
+	},
+	MsgCrewMRReceipt: {
+		LangEnglish:            "MR !%d · %s · pipeline: %s",
+		LangChinese:            "MR !%d · %s · 流水线：%s",
+		LangTraditionalChinese: "MR !%d · %s · 流水線：%s",
+		LangJapanese:           "MR !%d · %s · パイプライン：%s",
+		LangSpanish:            "MR !%d · %s · pipeline: %s",
 	},
 	MsgCrewRunning: {
 		LangEnglish:            "Running",

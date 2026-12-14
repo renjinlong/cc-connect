@@ -2,6 +2,7 @@ package tuitui
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -60,6 +61,16 @@ func (c *crew) accept(in crewInput) error {
 		}
 		reply := func(s string) error { return enqueue(tx, notice{User: in.User, Body: s}) }
 		s := strings.TrimSpace(in.Text)
+		if s == "/queue" {
+			return c.showQueue(tx, in.User, reply)
+		}
+		if id, ok := strings.CutPrefix(s, "/cancel_queued "); ok {
+			return c.cancelQueued(tx, in.User, strings.TrimSpace(id), reply)
+		}
+		if (s == "换回刚才的模型" || s == "换回上一个模型") && t != nil && t.Owner == in.User && t.PreviousEngine != "" {
+			s = "/model " + t.PreviousEngine
+		}
+		queueID := ""
 		if strings.HasPrefix(s, "/reply ") {
 			code, answer, ok := strings.Cut(strings.TrimPrefix(s, "/reply "), " ")
 			if t == nil || t.Owner != in.User || t.State != "question" || code != t.Pending || !ok || strings.TrimSpace(answer) == "" {
@@ -92,28 +103,55 @@ func (c *crew) accept(in crewInput) error {
 			}
 			t = nil
 		}
-		if in.CardID != "" {
-			var cardID string
-			if t == nil || tx.QueryRow("SELECT msg FROM cards WHERE task=?", t.cardKey()).Scan(&cardID) != nil || cardID != in.CardID {
+		if id, ok := strings.CutPrefix(s, "/apply "); ok {
+			return c.applyQueued(tx, t, in, strings.TrimSpace(id), reply)
+		}
+		if id, ok := strings.CutPrefix(s, "/take "); ok {
+			if t != nil && (t.State == "running" || t.State == "queued" || t.Stage != "chat" && t.State != "done") {
+				return reply(c.text.T(core.MsgCrewBusy))
+			}
+			item, e := loadCrewQueued(tx, in.User, strings.TrimSpace(id))
+			if errors.Is(e, sql.ErrNoRows) || e == nil && item.Kind != "task" {
 				return reply(c.text.T(core.MsgCrewStale))
 			}
+			if e != nil {
+				return e
+			}
+			queueID = item.ID
+			s = item.Text
+		}
+		if in.CardID != "" {
+			var cardID string
+			if t == nil || tx.QueryRow("SELECT msg FROM cards WHERE task=?", t.actionCardKey(s)).Scan(&cardID) != nil || cardID != in.CardID {
+				return reply(c.text.T(core.MsgCrewStale))
+			}
+		}
+		if s == "/detail" {
+			if t == nil {
+				return reply(c.text.T(core.MsgCrewStale))
+			}
+			card := c.render(t)
+			return reply(fmt.Sprint(card["summary"]) + "\n" + card["body"].(map[string]string)["content"])
 		}
 		if s == "/stop" || strings.HasPrefix(s, "/stop ") {
 			if t == nil || s != "/stop" && s != "/stop "+t.Run {
 				return reply(c.text.T(core.MsgCrewStale))
 			}
+			if t.Stopping {
+				return reply(c.text.T(core.MsgCrewStopping))
+			}
 			if t.State == "paused" || t.State == "done" {
 				return reply(c.text.T(core.MsgCrewStale))
 			}
 			stop = c.activeRun != "" && t.Run == c.activeRun
+			if stop {
+				t.Stopping = true
+				return c.save(tx, t)
+			}
 			if err = endRun(tx, t, "stopped", agentAnswer{}); err != nil {
 				return err
 			}
-			if t.NextEngine != "" {
-				t.Engine = t.NextEngine
-				t.NextEngine = ""
-				t.Model = ""
-			}
+			t.applyEngine()
 			t.State = "paused"
 			t.Pending = ""
 			t.Progress = c.text.T(core.MsgCrewStopped)
@@ -127,10 +165,12 @@ func (c *crew) accept(in crewInput) error {
 				if t.State == "running" {
 					t.NextEngine = engine
 				} else {
-					t.Engine = engine
-					t.Model = ""
+					t.setEngine(engine)
 				}
 				return c.save(tx, t)
+			}
+			if strings.HasPrefix(s, "/task ") || taskWords.MatchString(s) || strings.HasPrefix(s, "/append ") || !strings.HasPrefix(s, "/") {
+				return c.enqueueInput(tx, t, in, s, reply)
 			}
 			return reply(c.text.T(core.MsgCrewBusy))
 		}
@@ -174,6 +214,9 @@ func (c *crew) accept(in crewInput) error {
 		if t.State == "workspace" || strings.HasPrefix(s, "/project ") {
 			return c.selectProject(tx, t, s, reply)
 		}
+		if t.WorkspaceQuestion != "" && t.Stage == "chat" && s != "" && !strings.HasPrefix(s, "/") {
+			return c.selectProject(tx, t, s, reply)
+		}
 		if s == "" || s == "/status" || s == "/model" {
 			return c.save(tx, t)
 		}
@@ -199,19 +242,20 @@ func (c *crew) accept(in crewInput) error {
 		}
 		if t.State == "paused" {
 			if engine, rest := chooseEngine(s); engine != "" && rest == "" {
-				t.Engine = engine
-				t.Model = ""
+				t.setEngine(engine)
 				return c.save(tx, t)
 			}
 			return reply(c.text.T(core.MsgCrewStopped))
 		}
 		if engine, rest := chooseEngine(s); engine != "" {
-			t.Engine = engine
-			t.Model = ""
+			t.setEngine(engine)
 			s = rest
 			if s == "" {
 				return c.save(tx, t)
 			}
+		}
+		if strings.HasPrefix(s, "/append ") || t.Stage != "chat" && t.State != "done" && (strings.HasPrefix(s, "/task ") || taskWords.MatchString(s)) {
+			return c.enqueueInput(tx, t, in, s, reply)
 		}
 		if t.State == "review" {
 			return reply(c.text.Tf(core.MsgCrewUseCode, t.Pending))
@@ -229,7 +273,7 @@ func (c *crew) accept(in crewInput) error {
 			}
 			target := t.Target
 			if name != "" || branch != "" || target == nil || t.State == "done" {
-				target, err = c.chooseTarget(name, branch)
+				target, err = c.chooseTarget(c.canonicalProject(name), branch)
 				if err != nil || target == nil && branch != "" {
 					return reply(c.text.Tf(core.MsgCrewTargetInvalid, c.projectList()))
 				}
@@ -243,7 +287,14 @@ func (c *crew) accept(in crewInput) error {
 			t.Target = target
 			s = goal
 			t.Stage = "spec"
+			t.AutoAdvance = c.automaticEnabled()
 			t.Goal = goal
+			t.DevelopmentID = newID()[:12]
+			if queueID != "" {
+				if _, err = tx.Exec("DELETE FROM crew_queue WHERE id=?", queueID); err != nil {
+					return err
+				}
+			}
 			if t.Target == nil && (c.cfg.Work == "" || c.cfg.RequireProject || len(c.cfg.Projects) > 0) {
 				t.State = "workspace"
 				if freshCard {
@@ -264,6 +315,7 @@ func (c *crew) accept(in crewInput) error {
 			// Follow-up questions cannot reuse an old plan's write privileges.
 			t.Stage = "chat"
 			t.Goal = ""
+			t.DevelopmentID = ""
 			t.Spec = ""
 			t.Plan = ""
 			t.SpecHash = ""
@@ -326,8 +378,16 @@ func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question s
 	}
 	target, err := c.chooseTarget(c.canonicalProject(name), branch)
 	if err != nil || target == nil {
+		if question != "" && t.Stage == "chat" {
+			t.WorkspaceQuestion = question
+			if err = c.save(tx, t); err != nil {
+				return err
+			}
+		}
 		return reply(c.text.Tf(core.MsgCrewTargetInvalid, c.projectList()))
 	}
+	question = firstNonEmpty(question, t.WorkspaceQuestion)
+	t.WorkspaceQuestion = ""
 	if t.Stage == "chat" && (changedTarget(t.Target, target) || t.Target == nil && len(t.History) > 0) {
 		if err = archive(tx, t); err != nil {
 			return err
@@ -350,45 +410,78 @@ func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question s
 	return c.save(tx, t)
 }
 
+const policyActor = "system:policy"
+
+func (t *crewTask) recordDecision(tx *sql.Tx, actor, decision, event string) error {
+	hash := digest(t.Spec)
+	pending := t.Pending
+	if t.Stage == "plan" {
+		if decision != "rejected" && !t.approvedSpec() {
+			return errors.New("the specification no longer matches the approved version")
+		}
+		hash = digest(t.SpecHash + "\n" + t.Plan)
+	}
+	_, err := tx.Exec("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?)", t.Pending, t.ID, t.Stage, t.Version, hash, actor, decision, event, time.Now().Unix())
+	if err != nil {
+		return err
+	}
+	t.Pending, t.Progress = "", ""
+	t.State = "queued"
+	if decision == "rejected" {
+		return nil
+	}
+	if t.Stage == "spec" {
+		t.SpecHash = hash
+		t.SpecApproval = pending
+		t.ApprovedTarget = t.targetFingerprint()
+		t.Stage = "plan"
+	} else {
+		t.PlanHash = hash
+		t.PlanApproval = pending
+		t.Stage = "work"
+	}
+	return nil
+}
+
 func (c *crew) decide(tx *sql.Tx, t *crewTask, in crewInput, s string, reply func(string) error) error {
 	if t.State != "review" || t.Pending == "" || (t.Stage != "spec" && t.Stage != "plan") {
 		return reply(c.text.T(core.MsgCrewStale))
 	}
-	approved := s == "/approve "+t.Pending
+	allowMR := s == "/approve "+t.Pending+" mr" && t.Stage == "plan" && t.offersDelivery()
+	approved := s == "/approve "+t.Pending || allowMR
 	revise := strings.HasPrefix(s, "/revise ") && in.CardID == ""
 	reject := s == "/reject "+t.Pending
 	if !approved && !revise && !reject {
 		return reply(c.text.T(core.MsgCrewStale))
 	}
-	hash := digest(t.Spec)
-	if t.Stage == "plan" {
-		hash = digest(t.SpecHash + "\n" + t.Plan)
-	}
 	decision := "rejected"
 	if approved {
 		decision = "approved"
 	}
-	_, err := tx.Exec("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?)", t.Pending, t.ID, t.Stage, t.Version, hash, in.User, decision, in.ID, time.Now().Unix())
-	if err != nil {
+	if allowMR {
+		if _, err := tx.Exec("INSERT INTO crew_delivery_authority VALUES(?,?,?)", t.Pending, t.ID, in.User); err != nil {
+			return err
+		}
+	}
+	if t.Stage == "plan" {
+		t.MRAllowed = allowMR
+	}
+	key := t.reviewCardKey()
+	if err := c.closeReviewCard(tx, t, key, decision); err != nil {
 		return err
 	}
-	t.Pending = ""
-	t.Progress = ""
-	t.State = "queued"
-	if approved {
-		if t.Stage == "spec" {
-			t.SpecHash = hash
-			t.Stage = "plan"
-		} else {
-			t.PlanHash = hash
-			t.Stage = "work"
-		}
-	} else {
+	if err := t.recordDecision(tx, in.User, decision, in.ID); err != nil {
+		return err
+	}
+	if !approved {
+		t.PreviousPlan = t.Plan
 		t.Plan = ""
 		t.PlanHash = ""
+		t.MRAllowed, t.DeliverRequested = false, false
 		feedback := strings.TrimSpace(strings.TrimPrefix(s, "/revise "))
 		if t.Stage == "spec" || strings.HasPrefix(feedback, "spec ") {
 			t.Stage = "spec"
+			t.PreviousSpec = t.Spec
 			t.Spec = ""
 			t.SpecHash = ""
 		}
@@ -409,6 +502,7 @@ func archive(tx *sql.Tx, t *crewTask) error {
 }
 func clearTasks(tx *sql.Tx, user string, all bool) error {
 	for _, query := range []string{
+		"DELETE FROM crew_queue WHERE owner=? AND (? OR task IN (SELECT id FROM tasks WHERE active=1))",
 		"DELETE FROM outbox WHERE user=? AND (? OR task IN (SELECT id FROM tasks WHERE active=1))",
 		"DELETE FROM cards WHERE EXISTS (SELECT 1 FROM tasks WHERE owner=? AND (? OR active=1) AND (cards.task=id OR substr(cards.task,1,length(id)+1)=id||':'))",
 		"DELETE FROM tasks WHERE owner=? AND (? OR active=1)",

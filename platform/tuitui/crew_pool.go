@@ -19,6 +19,8 @@ import (
 	"github.com/chenhg5/cc-connect/core"
 )
 
+var errPoolAbsent = errors.New("device pool record not found")
+
 type devicePool struct {
 	Gateway, ADB string
 	Devices      []struct{ ID, Address, Serial string }
@@ -91,6 +93,9 @@ func (p devicePool) request(ctx context.Context, method, path, key string, paylo
 		return err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone {
+		return errPoolAbsent
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return fmt.Errorf("gateway: HTTP %d", res.StatusCode)
 	}
@@ -102,22 +107,33 @@ func (p devicePool) request(ctx context.Context, method, path, key string, paylo
 func (p devicePool) release(id string) error {
 	return p.request(context.Background(), "DELETE", "leases/"+url.PathEscape(id), "", nil, nil)
 }
-func (p devicePool) cancelRequest(id string) {
+func (p devicePool) cancelRequest(id string) error {
 	path := "lease-requests/" + url.PathEscape(id)
-	if err := p.request(context.Background(), "DELETE", path, "", nil, nil); err == nil {
-		return
+	if err := p.request(context.Background(), "DELETE", path, "", nil, nil); err == nil || errors.Is(err, errPoolAbsent) {
+		return nil
 	}
 	var current poolRequest
-	if err := p.request(context.Background(), "GET", path, "", nil, &current); err != nil {
-		slog.Warn("crew: check pending lease cleanup", "error", err)
-	} else if lease := current.Request.Lease.ID; lease != "" {
-		if err = p.release(lease); err != nil {
-			slog.Warn("crew: release after cancellation failed", "error", err)
-		}
+	err := p.request(context.Background(), "GET", path, "", nil, &current)
+	if errors.Is(err, errPoolAbsent) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	if lease := current.Request.Lease.ID; lease != "" {
+		err = p.release(lease)
+		if errors.Is(err, errPoolAbsent) {
+			return nil
+		}
+		return err
+	}
+	if current.Request.State == "failed" || current.Request.State == "cancelled" {
+		return nil
+	}
+	return errors.New("could not reconcile pending device request")
 }
 
-func (p devicePool) acquire(ctx context.Context, run string) (poolRequest, error) {
+func (p devicePool) acquire(ctx context.Context, run string, observe func(poolRequest) error) (poolRequest, error) {
 	var grant poolRequest
 	payload := map[string]any{"platform": "android", "physical": true, "timeoutMs": 300000, "ttlMs": 180000, "runId": run}
 	if err := p.request(ctx, "POST", "lease-requests", run, payload, &grant); err != nil {
@@ -127,16 +143,21 @@ func (p devicePool) acquire(ctx context.Context, run string) (poolRequest, error
 	if id == "" {
 		return grant, errors.New("no request ID")
 	}
+	if err := observe(grant); err != nil {
+		return grant, errors.Join(err, p.cancelRequest(id))
+	}
 	for grant.Request.State != "granted" {
 		if grant.Request.State == "failed" || grant.Request.State == "cancelled" {
 			return grant, errors.New("device not allocated")
 		}
 		var next poolRequest
 		if err := p.request(ctx, "GET", "lease-requests/"+url.PathEscape(id)+"?wait=8", "", nil, &next); err != nil || next.Request.ID != id {
-			p.cancelRequest(id)
-			return grant, errors.New("lost lease request")
+			return grant, errors.Join(errors.New("lost lease request"), p.cancelRequest(id))
 		}
 		grant = next
+		if err := observe(grant); err != nil {
+			return grant, errors.Join(err, p.cancelRequest(id))
+		}
 	}
 	if grant.Request.Lease.ID == "" {
 		return grant, errors.New("empty grant")
@@ -220,25 +241,44 @@ func (c *crew) patrol(ctx context.Context, t *crewTask) (result agentAnswer, err
 	if err != nil {
 		return result, err
 	}
-	c.update(t, "", c.text.T(core.MsgCrewDevice))
+	if err = c.reconcileDevice(pool); err != nil {
+		return result, err
+	}
+	c.setWait(t, core.MsgCrewDevice)
 	wait, stop := context.WithTimeout(ctx, 6*time.Minute)
 	defer stop()
-	grant, err := pool.acquire(wait, t.Run)
+	journal := crewLeaseJournal{Run: t.Run}
+	grant, err := pool.acquire(wait, t.Run, func(update poolRequest) error {
+		journal.Request = update.Request.ID
+		journal.Lease = update.Request.Lease.ID
+		journal.Expires = update.Request.Lease.ExpiresAt
+		return writeCrewLeaseJournal(c.deviceJournal(), journal)
+	})
 	if err != nil {
 		return result, err
 	}
 	l := grant.Request.Lease
 	defer func() {
-		if releaseErr := pool.release(l.ID); releaseErr != nil {
-			slog.Warn("crew: release failed; verify expiry before retry", "run", t.Run, "deadline", l.ExpiresAt, "error", releaseErr)
+		releaseErr := pool.release(l.ID)
+		if releaseErr != nil && !errors.Is(releaseErr, errPoolAbsent) {
+			slog.Warn("crew: release failed; verify expiry before retry", "run", t.Run, "deadline", journal.Expires)
 			err = errors.Join(err, releaseErr)
+			return
+		}
+		if e := os.Remove(c.deviceJournal()); e != nil && !errors.Is(e, os.ErrNotExist) {
+			err = errors.Join(err, e)
 		}
 	}()
 	serial, err := pool.verify(ctx, grant)
 	if err != nil {
 		return result, err
 	}
-	c.update(t, "", "Patrol · "+serial)
+	c.setWait(t, "")
+	c.update(t, "", "Patrol")
+	before, err := crewFingerprint(ctx, root, t)
+	if err != nil {
+		return result, err
+	}
 	logDir := filepath.Join(filepath.Dir(c.cfg.DB), "evidence")
 	if err = os.MkdirAll(logDir, 0700); err != nil {
 		return result, err
@@ -257,11 +297,21 @@ func (c *crew) patrol(ctx context.Context, t *crewTask) (result agentAnswer, err
 	cmd.Stdout = file
 	cmd.Stderr = file
 	preparePatrol(cmd)
+	journal.MayBeRunning = true
+	if err = writeCrewLeaseJournal(c.deviceJournal(), journal); err != nil {
+		return result, err
+	}
 	if err = cmd.Start(); err != nil {
 		return result, err
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	journal.PID = cmd.Process.Pid
+	if err = writeCrewLeaseJournal(c.deviceJournal(), journal); err != nil {
+		cancel()
+		<-done
+		return result, err
+	}
 	var finished error
 	deadline := l.ExpiresAt
 	for {
@@ -283,6 +333,9 @@ func (c *crew) patrol(ctx context.Context, t *crewTask) (result agentAnswer, err
 			if finished != nil && cmd.ProcessState.ExitCode() < 0 {
 				return result, finished
 			}
+			after, checkErr := crewFingerprint(ctx, root, t)
+			result.Evidence = &crewEvidence{Snapshot: before, ExitCode: cmd.ProcessState.ExitCode(), Report: output,
+				Tests: append([]string(nil), t.Tests...), Platform: "android", Device: l.DeviceID, Valid: checkErr == nil && before == after}
 			result.Text = fmt.Sprintf("Patrol %s · exit=%d · run=%s · evidence=%s · targets=%s", serial, cmd.ProcessState.ExitCode(), t.Run, output, strings.Join(t.Tests, ", "))
 			return result, nil
 		case <-time.After(duration / 3):
@@ -293,6 +346,13 @@ func (c *crew) patrol(ctx context.Context, t *crewTask) (result agentAnswer, err
 				return result, err
 			}
 			deadline = renewal.ExpiresAt
+			journal.Expires = deadline
+			if err = writeCrewLeaseJournal(c.deviceJournal(), journal); err != nil {
+				cancel()
+				<-done
+				return result, err
+			}
+			c.update(t, "", "Patrol")
 		}
 	}
 }

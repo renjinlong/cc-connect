@@ -145,7 +145,8 @@ func TestCrewPatrolLifecycle(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			c := newTestCrew(t, filepath.Join(dir, "tasks.db"))
-			work := c.cfg.Work
+			work := workspaceRepository(t)
+			c.cfg.Work = work
 			cfg := filepath.Join(dir, "pool.json")
 			c.cfg.Pool = cfg
 			c.cfg.AgentFile = filepath.Join(dir, "agent.json")

@@ -34,12 +34,7 @@ func (c *crew) runJobs(ctx context.Context) {
 		runCtx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 		c.activeRun, c.cancel = t.Run, cancel
 		c.mu.Unlock()
-		var answer agentAnswer
-		if len(t.Tests) > 0 {
-			answer, err = c.patrol(runCtx, t)
-		} else {
-			answer, err = c.ask(runCtx, t)
-		}
+		answer, err := c.executeRun(runCtx, t)
 		cancel()
 		c.mu.Lock()
 		if ctx.Err() == nil {
@@ -55,6 +50,26 @@ func (c *crew) runJobs(ctx context.Context) {
 	}
 }
 
+func (c *crew) executeRun(ctx context.Context, t *crewTask) (answer agentAnswer, err error) {
+	release, err := c.leaseWorkspace(ctx, t)
+	if err != nil {
+		return answer, err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	if len(t.Tests) > 0 {
+		return c.patrol(ctx, t)
+	}
+	if t.DeliverRequested {
+		root, err := c.prepareWorkspace(ctx, t)
+		if err != nil {
+			return answer, err
+		}
+		answer.MR, err = c.deliverMR(ctx, t, root)
+		return answer, err
+	}
+	return c.ask(ctx, t)
+}
+
 func (c *crew) update(t *crewTask, model, step string) {
 	err := c.change(func(tx *sql.Tx) error {
 		latest, err := getTask(tx, "active=1 AND state='running'")
@@ -64,7 +79,10 @@ func (c *crew) update(t *crewTask, model, step string) {
 		if model != "" {
 			latest.Model = model
 		}
-		latest.Progress = step
+		latest.LastActive = time.Now().Unix()
+		if step != "" {
+			latest.Progress = short(step, 100)
+		}
 		return c.save(tx, latest)
 	})
 	if err != nil {
@@ -77,6 +95,10 @@ func (c *crew) ask(ctx context.Context, t *crewTask) (agentAnswer, error) {
 	root, err := c.prepareWorkspace(ctx, t)
 	if err != nil {
 		return answer, err
+	}
+	if t.Stage == "chat" && t.Target != nil && len(t.History) > 0 && repositoryInventory(t.History[len(t.History)-1].Text) {
+		text, err := c.inspectProject(ctx, t, root)
+		return agentAnswer{Text: text}, err
 	}
 	opts := map[string]any{"work_dir": root}
 	agentName := t.Engine
@@ -119,6 +141,7 @@ func (c *crew) ask(ctx context.Context, t *crewTask) (agentAnswer, error) {
 	if err = session.Send(t.prompt(), t.Run, nil, nil); err != nil {
 		return answer, err
 	}
+	var lastText time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -142,8 +165,12 @@ func (c *crew) ask(ctx context.Context, t *crewTask) (agentAnswer, error) {
 			case core.EventText:
 				if strings.TrimSpace(e.Content) != "" {
 					answer.Text = e.Content
+					if time.Since(lastText) >= time.Second {
+						lastText = time.Now()
+						c.update(t, answer.Model, "")
+					}
 				}
-			case core.EventToolUse:
+			case core.EventToolUse, core.EventToolResult:
 				c.update(t, answer.Model, e.ToolName)
 			case core.EventError:
 				return answer, errors.New("model error")
@@ -184,30 +211,74 @@ func (c *crew) complete(job *crewTask, a agentAnswer, failure error) error {
 			t.Model = a.Model
 		}
 		t.Progress = ""
+		t.Wait = ""
+		if a.Evidence != nil {
+			if failure != nil {
+				a.Evidence.Valid = false
+			}
+			if err = storeCrewEvidence(tx, t, *a.Evidence); err != nil {
+				return err
+			}
+		}
+		if len(a.MR) > 0 {
+			if err = saveCrewMR(tx, t, a.MR); err != nil {
+				return err
+			}
+		}
+		if t.Stopping {
+			t.Stopping = false
+			t.State = "paused"
+			t.Pending = ""
+			t.Progress = c.text.T(core.MsgCrewStopped)
+			t.applyEngine()
+			if err = endRun(tx, t, "stopped", a); err != nil {
+				return err
+			}
+			return c.save(tx, t)
+		}
 		status := "finished"
 		message := strings.TrimSpace(a.Text)
 		if failure != nil {
 			status = "failed"
 			t.State = "paused"
 			message = c.text.T(core.MsgCrewFailed)
+			if t.DeliverRequested {
+				message = c.text.T(core.MsgCrewDeliveryPending)
+				if len(a.MR) > 0 {
+					message += "\n" + c.renderMRs(a.MR)
+				}
+			}
+			if errors.Is(failure, errWorkspaceCheck) {
+				message = c.text.T(core.MsgCrewWorkspaceCheck)
+			}
 			if len(t.Tests) > 0 {
 				message = c.text.T(core.MsgCrewDeviceFailed)
 			}
 			t.Progress = message
 			slog.Warn("crew: job interrupted", "run", t.Run, "kind", fmt.Sprintf("%T", failure))
+		} else if len(a.MR) > 0 {
+			t.DeliverRequested = false
+			t.State = "done"
+			t.Progress = c.renderMRs(a.MR)
+			message = t.Progress
 		} else if len(t.Tests) > 0 {
+			if a.Evidence != nil && !a.Evidence.Valid {
+				message += "\n" + c.text.T(core.MsgCrewEvidenceStale)
+			}
 			t.History = append(t.History, crewTurn{"patrol", message})
 			t.Tests = nil
 			t.State = "queued"
 		} else {
 			t.History = append(t.History, crewTurn{t.Engine, message})
 			message = c.next(t, message)
+			if t.State == "review" && t.AutoAdvance && c.automaticEnabled() {
+				if err := t.recordDecision(tx, policyActor, "automatic", t.Run); err != nil {
+					return err
+				}
+				message += "\n" + c.text.T(core.MsgCrewAutomatic)
+			}
 		}
-		if t.NextEngine != "" {
-			t.Engine = t.NextEngine
-			t.NextEngine = ""
-			t.Model = ""
-		}
+		t.applyEngine()
 		if err = endRun(tx, t, status, a); err != nil {
 			return err
 		}
@@ -232,6 +303,14 @@ func queueText(tx *sql.Tx, t *crewTask, s string) error {
 }
 
 var inlineQuestion = regexp.MustCompile(`(?i)^\s*[*# ]*ASK[* ]*[:：][* ]*`)
+
+func (t *crewTask) reviewText(body string) string {
+	text := fmt.Sprintf("%s · v%d · %s\n%s", strings.ToUpper(t.Stage), t.Version, t.ID, body)
+	if t.AutoAdvance {
+		return text
+	}
+	return text + "\n/approve " + t.Pending
+}
 
 func (c *crew) next(t *crewTask, message string) string {
 	if loc := inlineQuestion.FindStringIndex(message); loc != nil {
@@ -264,14 +343,33 @@ func (c *crew) next(t *crewTask, message string) string {
 		t.Version++
 		t.State = "review"
 		t.Pending = newID()
-		return fmt.Sprintf("%s · v%d · %s\n%s\n/approve %s", strings.ToUpper(t.Stage), t.Version, t.ID, body, t.Pending)
+		return t.reviewText(body)
 	case "work":
+		if marker == "DELIVER" && t.MRAllowed && !t.AutoAdvance {
+			t.DeliverRequested = true
+			t.State = "queued"
+			return body
+		}
 		if marker == "PATROL" && body != "" {
 			t.Tests = strings.Fields(body)
 			t.State = "queued"
 			return ""
 		}
 		t.State = "done"
+		t.Progress = c.text.T(core.MsgCrewUnverified)
+		message += "\n" + t.Progress
 	}
 	return message
+}
+
+func (c *crew) renderMRs(receipts []crewMergeRequest) string {
+	lines := make([]string, 0, len(receipts))
+	for _, mr := range receipts {
+		pipeline := c.text.T(core.MsgCrewUnknown)
+		if p := mr.Pipeline; p != nil && p.SHA == mr.SHA && p.Status != "" {
+			pipeline = p.Status
+		}
+		lines = append(lines, mr.Repository+" · "+c.text.Tf(core.MsgCrewMRReceipt, mr.IID, mr.State, pipeline)+"\n"+mr.URL)
+	}
+	return strings.Join(lines, "\n")
 }
