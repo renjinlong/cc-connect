@@ -50,7 +50,8 @@ func (p *Platform) crewInput(data []byte, frame *tuituiFrame) (crewInput, bool) 
 	switch body.Event {
 	case "single_chat":
 		in.Images = crewImageURLs(body.Data)
-		if text == "" && len(in.Images) == 0 {
+		in.File = crewFile(body.Data)
+		if text == "" && len(in.Images) == 0 && in.File == nil {
 			return in, false
 		}
 	case "interactive_action":

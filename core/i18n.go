@@ -807,6 +807,10 @@ const (
 	MsgCrewImageReading    MsgKey = "crew_imagereading"
 	MsgCrewImageFailed     MsgKey = "crew_imagefailed"
 	MsgCrewImageBusy       MsgKey = "crew_imagebusy"
+	MsgCrewFileReceived    MsgKey = "crew_filereceived"
+	MsgCrewFileBusy        MsgKey = "crew_filebusy"
+	MsgCrewFileReading     MsgKey = "crew_filereading"
+	MsgCrewFileFailed      MsgKey = "crew_filefailed"
 	MsgCrewRunning         MsgKey = "crew_running"
 	MsgCrewReview          MsgKey = "crew_review"
 	MsgCrewQuestion        MsgKey = "crew_question"
@@ -1103,6 +1107,34 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "圖片不會作為補充訊息排隊，請在目前操作結束後重傳。",
 		LangJapanese:           "画像は補足キューに入りません。現在の処理が終わってから再送してください。",
 		LangSpanish:            "Las imágenes no se ponen en cola. Reenvíalas cuando termine la operación.",
+	},
+	MsgCrewFileReceived: {
+		LangEnglish:            "Received %s. You can now ask a question about it.",
+		LangChinese:            "已收到文件 %s，接着发你的问题即可。",
+		LangTraditionalChinese: "已收到檔案 %s，接著傳你的問題即可。",
+		LangJapanese:           "ファイル %s を受信しました。このファイルについて質問できます。",
+		LangSpanish:            "Recibí %s. Ya puedes hacer una pregunta sobre el archivo.",
+	},
+	MsgCrewFileBusy: {
+		LangEnglish:            "This turn cannot accept a file. Send it after the current operation finishes.",
+		LangChinese:            "当前环节无法接收文件，请等这一步结束后再发送。",
+		LangTraditionalChinese: "目前步驟無法接收檔案，請在結束後再傳送。",
+		LangJapanese:           "現在の処理中はファイルを受け取れません。完了後に再送してください。",
+		LangSpanish:            "No puedo recibir un archivo en este turno. Reenvíalo al terminar la operación.",
+	},
+	MsgCrewFileReading: {
+		LangEnglish:            "Loading the attached file",
+		LangChinese:            "正在获取文件附件",
+		LangTraditionalChinese: "正在取得檔案附件",
+		LangJapanese:           "添付ファイルを取得中",
+		LangSpanish:            "Obteniendo el archivo adjunto",
+	},
+	MsgCrewFileFailed: {
+		LangEnglish:            "I received the file, but could not load it. Please resend the file and your question.",
+		LangChinese:            "收到了文件，但没能读取。请重新发送文件和问题。",
+		LangTraditionalChinese: "已收到檔案，但無法讀取。請重傳檔案與問題。",
+		LangJapanese:           "受信したファイルを読み込めませんでした。ファイルと質問を再送してください。",
+		LangSpanish:            "Recibí el archivo, pero no pude cargarlo. Reenvía el archivo y tu pregunta.",
 	},
 	MsgCrewRunning: {
 		LangEnglish:            "Running",

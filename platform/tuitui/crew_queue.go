@@ -14,6 +14,9 @@ func (c *crew) enqueueInput(tx *sql.Tx, t *crewTask, in crewInput, text string, 
 	if len(in.Images) > 0 {
 		return reply(c.text.T(core.MsgCrewImageBusy))
 	}
+	if in.File != nil {
+		return reply(c.text.T(core.MsgCrewFileBusy))
+	}
 	kind := "supplement"
 	message := core.MsgCrewQueuedInput
 	if strings.HasPrefix(text, "/task ") || taskWords.MatchString(text) {
@@ -106,6 +109,7 @@ func (c *crew) applyQueued(tx *sql.Tx, t *crewTask, in crewInput, id string, rep
 		t.Tests = nil
 		t.MRAllowed, t.DeliverRequested = false, false
 	}
+	t.File = nil
 	t.Pending, t.Question, t.Progress = "", "", ""
 	t.History = append(t.History, crewTurn{"user", item.Text})
 	t.State = "queued"

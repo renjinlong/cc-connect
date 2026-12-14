@@ -2,7 +2,7 @@
 
 This is an optional, single-employee workflow. When disabled, the existing TuiTui
 adapter and normal cc-connect session routing are unchanged. When enabled, it
-owns private text/image conversations and interactive callbacks on that bot. It calls
+owns private text/image/file conversations and interactive callbacks on that bot. It calls
 the registered Codex and Claude Code agent adapters, not an additional public API.
 Use a dedicated checkout and an explicit list of trusted accounts. Do not attach
 the same bot or database to multiple processes.
@@ -68,6 +68,16 @@ attachment fields; an image link pasted into a message is not fetched.
 The active backend and model must support image inputs. A failed download is
 reported separately instead of sending a text-only request. Images are not
 queued as supplements while another turn is active.
+
+## Files in private chat
+
+Send a regular file with a question, or send the file first and wait for the
+receipt before asking. A standalone upload replaces the most recent pending
+file in that same conversation. The next accepted question uses it; a new
+conversation does not inherit it. The attachment is downloaded only when the
+agent needs it, staged temporarily outside the checkout, and removed after the
+turn. The control layer never executes the attachment. If it cannot be
+downloaded, the bot asks for a fresh copy instead of pretending it read it.
 
 ## Device tests
 

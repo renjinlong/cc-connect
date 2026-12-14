@@ -98,11 +98,36 @@ func (c *crew) ask(ctx context.Context, t *crewTask) (agentAnswer, error) {
 	if err != nil {
 		return answer, err
 	}
-	if t.Stage == "chat" && len(t.ImageURLs) == 0 && t.Target != nil && len(t.History) > 0 && repositoryInventory(t.History[len(t.History)-1].Text) {
+	if t.Stage == "chat" && len(t.ImageURLs) == 0 && t.File == nil && t.Target != nil && len(t.History) > 0 && repositoryInventory(t.History[len(t.History)-1].Text) {
 		text, err := c.inspectProject(ctx, t, root)
 		return agentAnswer{Text: text}, err
 	}
 	var images []core.ImageAttachment
+	prompt := t.prompt()
+	stageDir := ""
+	if len(t.ImageURLs) > 0 || t.File != nil {
+		stage, stageErr := os.MkdirTemp(filepath.Dir(c.cfg.DB), "attachment-turn-")
+		if stageErr != nil {
+			if t.File != nil {
+				return answer, errCrewFile
+			}
+			return answer, errCrewImage
+		}
+		stageDir = stage
+		defer func() {
+			if e := os.RemoveAll(stageDir); e != nil {
+				slog.Warn("crew: attachment staging cleanup failed", "run", t.Run)
+			}
+		}()
+	}
+	if t.File != nil {
+		c.update(t, "", c.text.T(core.MsgCrewFileReading))
+		ref, e := c.stageCrewFile(ctx, t, stageDir)
+		if e != nil {
+			return answer, e
+		}
+		prompt += ref
+	}
 	if len(t.ImageURLs) > 0 {
 		if c.loadImages == nil {
 			return answer, errCrewImage
@@ -112,15 +137,6 @@ func (c *crew) ask(ctx context.Context, t *crewTask) (agentAnswer, error) {
 		if err != nil {
 			return answer, err
 		}
-		stageDir, stageErr := os.MkdirTemp(filepath.Dir(c.cfg.DB), "image-turn-")
-		if stageErr != nil {
-			return answer, errCrewImage
-		}
-		defer func() {
-			if e := os.RemoveAll(stageDir); e != nil {
-				slog.Warn("crew: image staging cleanup failed", "run", t.Run)
-			}
-		}()
 		for i := range images {
 			images[i].TransientDir = stageDir
 		}
@@ -163,7 +179,7 @@ func (c *crew) ask(ctx context.Context, t *crewTask) (agentAnswer, error) {
 			c.update(t, model, "")
 		}
 	}
-	if err = session.Send(t.prompt(), t.Run, images, nil); err != nil {
+	if err = session.Send(prompt, t.Run, images, nil); err != nil {
 		return answer, err
 	}
 	var lastText time.Time
@@ -255,6 +271,7 @@ func (c *crew) complete(job *crewTask, a agentAnswer, failure error) error {
 			t.State = "paused"
 			t.Pending = ""
 			t.ImageURLs = nil
+			t.File = nil
 			t.Progress = c.text.T(core.MsgCrewStopped)
 			t.applyEngine()
 			if err = endRun(tx, t, "stopped", a); err != nil {
@@ -268,9 +285,14 @@ func (c *crew) complete(job *crewTask, a agentAnswer, failure error) error {
 			status = "failed"
 			t.State = "paused"
 			message = c.text.T(core.MsgCrewFailed)
-			if errors.Is(failure, errCrewImage) {
-				message = c.text.T(core.MsgCrewImageFailed)
+			if errors.Is(failure, errCrewImage) || errors.Is(failure, errCrewFile) {
+				if errors.Is(failure, errCrewFile) {
+					message = c.text.T(core.MsgCrewFileFailed)
+				} else {
+					message = c.text.T(core.MsgCrewImageFailed)
+				}
 				t.ImageURLs = nil
+				t.File = nil
 				if t.Stage == "chat" {
 					t.State = "idle"
 				} else {
@@ -307,6 +329,7 @@ func (c *crew) complete(job *crewTask, a agentAnswer, failure error) error {
 			t.State = "queued"
 		} else {
 			t.ImageURLs = nil
+			t.File = nil
 			t.History = append(t.History, crewTurn{t.Engine, message})
 			message = c.next(t, message)
 			if t.State == "review" && t.AutoAdvance && c.automaticEnabled() {

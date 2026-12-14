@@ -166,6 +166,9 @@ func (c *crew) accept(in crewInput) error {
 			return c.save(tx, t)
 		}
 		if t != nil && (t.State == "running" || t.State == "queued") {
+			if in.File != nil {
+				return reply(c.text.T(core.MsgCrewFileBusy))
+			}
 			if s == "/status" {
 				return c.save(tx, t)
 			}
@@ -216,14 +219,17 @@ func (c *crew) accept(in crewInput) error {
 				s = strings.TrimSpace(strings.TrimPrefix(s, "/new"))
 			}
 		}
+		if in.File != nil && s == "" {
+			return c.acceptStandaloneFile(tx, t, *in.File, reply)
+		}
 		if name, question, ok := workspaceSwitch(s); ok {
-			return c.selectWorkspace(tx, t, name, "", question, in.Images, reply)
+			return c.selectWorkspace(tx, t, name, "", question, in.Images, in.File, reply)
 		}
 		if t.State == "workspace" || strings.HasPrefix(s, "/project ") {
-			return c.selectProject(tx, t, s, in.Images, reply)
+			return c.selectProject(tx, t, s, in.Images, in.File, reply)
 		}
 		if t.WorkspaceQuestion != "" && t.Stage == "chat" && s != "" && !strings.HasPrefix(s, "/") {
-			return c.selectProject(tx, t, s, in.Images, reply)
+			return c.selectProject(tx, t, s, in.Images, in.File, reply)
 		}
 		if s == "" || s == "/status" || s == "/model" {
 			return c.save(tx, t)
@@ -290,7 +296,11 @@ func (c *crew) accept(in crewInput) error {
 				if err = archive(tx, t); err != nil {
 					return err
 				}
-				t = &crewTask{ID: newID()[:12], Owner: in.User, Engine: t.Engine}
+				pending, e := takeArchivedPendingFile(tx, t)
+				if e != nil {
+					return e
+				}
+				t = &crewTask{ID: newID()[:12], Owner: in.User, Engine: t.Engine, PendingFile: pending}
 			}
 			t.Target = target
 			s = goal
@@ -306,6 +316,7 @@ func (c *crew) accept(in crewInput) error {
 			}
 			if t.Target == nil && (c.cfg.Work == "" || c.cfg.RequireProject || len(c.cfg.Projects) > 0) {
 				t.State = "workspace"
+				t.bindFile(in.File)
 				if freshCard {
 					if err := t.beginCard(tx); err != nil {
 						return err
@@ -341,6 +352,9 @@ func (c *crew) accept(in crewInput) error {
 			}
 		}
 		t.ImageURLs = in.Images
+		if len(t.Tests) == 0 {
+			t.bindFile(in.File)
+		}
 		t.State = "queued"
 		t.Pending = ""
 		t.Question = ""
@@ -358,7 +372,7 @@ func changedTarget(old, next *crewTarget) bool {
 	return old != nil && (next == nil || old.Repo != next.Repo || old.Branch != next.Branch || old.Base != next.Base || old.Prepared != next.Prepared)
 }
 
-func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, images []string, reply func(string) error) error {
+func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, images []string, file *tuituiFile, reply func(string) error) error {
 	if input == "" || input == "/status" {
 		return c.save(tx, t)
 	}
@@ -376,10 +390,10 @@ func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, images []str
 	if len(selection) == 2 {
 		branch = selection[1]
 	}
-	return c.selectWorkspace(tx, t, selection[0], branch, "", images, reply)
+	return c.selectWorkspace(tx, t, selection[0], branch, "", images, file, reply)
 }
 
-func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question string, images []string, reply func(string) error) error {
+func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question string, images []string, file *tuituiFile, reply func(string) error) error {
 	if t.Stage != "chat" && t.State != "workspace" {
 		return reply(c.text.T(core.MsgCrewTargetLocked))
 	}
@@ -391,6 +405,9 @@ func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question s
 		if question != "" && t.Stage == "chat" {
 			t.WorkspaceQuestion = question
 			t.ImageURLs = images
+			if file != nil {
+				t.PendingFile = file
+			}
 			if err = c.save(tx, t); err != nil {
 				return err
 			}
@@ -406,7 +423,11 @@ func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question s
 		if err = archive(tx, t); err != nil {
 			return err
 		}
-		t = &crewTask{ID: newID()[:12], Owner: t.Owner, Engine: t.Engine, Stage: "chat", State: "idle"}
+		pending, e := takeArchivedPendingFile(tx, t)
+		if e != nil {
+			return e
+		}
+		t = &crewTask{ID: newID()[:12], Owner: t.Owner, Engine: t.Engine, Stage: "chat", State: "idle", PendingFile: pending}
 	}
 	t.Target = target
 	if len(images) > 0 {
@@ -416,8 +437,12 @@ func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question s
 		}
 	}
 	if t.State == "workspace" {
+		if file != nil || t.File == nil {
+			t.bindFile(file)
+		}
 		t.State = "queued"
 	} else if question != "" {
+		t.bindFile(file)
 		if err := t.beginCard(tx); err != nil {
 			return err
 		}
@@ -426,6 +451,9 @@ func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question s
 		t.Pending = ""
 		t.Progress = ""
 		t.History = append(t.History, crewTurn{"user", question})
+	}
+	if t.State != "queued" && file != nil {
+		return c.acceptStandaloneFile(tx, t, *file, reply)
 	}
 	return c.save(tx, t)
 }

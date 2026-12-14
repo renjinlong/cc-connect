@@ -36,11 +36,13 @@ type crew struct {
 	activeRun  string
 	cancel     func()
 	loadImages func(context.Context, []string) ([]core.ImageAttachment, error)
+	loadFile   func(context.Context, tuituiFile) (core.FileAttachment, error)
 	wake       chan struct{}
 }
 type crewInput struct {
 	ID, Key, User, Text, CardID string
 	Images                      []string
+	File                        *tuituiFile
 }
 type crewTurn struct{ Role, Text string }
 type crewTask struct {
@@ -52,7 +54,9 @@ type crewTask struct {
 	Goal, Spec, Plan, SpecHash, PlanHash                           string
 	Version                                                        int
 	History                                                        []crewTurn
-	ImageURLs                                                      []string `json:",omitempty"`
+	ImageURLs                                                      []string    `json:",omitempty"`
+	PendingFile                                                    *tuituiFile `json:",omitempty"`
+	File                                                           *tuituiFile `json:",omitempty"`
 	Tests                                                          []string
 	MRAllowed, DeliverRequested                                    bool
 	Started                                                        int64
