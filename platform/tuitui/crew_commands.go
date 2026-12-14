@@ -74,6 +74,9 @@ func (c *crew) accept(in crewInput) error {
 		if s == "/help" {
 			return reply(c.text.T(core.MsgCrewHelp))
 		}
+		if s == "/projects" {
+			return reply(c.text.Tf(core.MsgCrewProjects, c.projectList()))
+		}
 		if s == "/sessions" {
 			return listTasks(tx, in.User, reply)
 		}
@@ -165,12 +168,17 @@ func (c *crew) accept(in crewInput) error {
 				s = strings.TrimSpace(strings.TrimPrefix(s, "/new"))
 			}
 		}
+		if t.State == "workspace" || strings.HasPrefix(s, "/project ") {
+			return c.selectProject(tx, t, s, reply)
+		}
 		if s == "" || s == "/status" || s == "/model" {
 			return c.save(tx, t)
 		}
 		if s == "/resume" {
 			if t.State == "paused" {
-				if t.Question != "" {
+				if t.Stage == "spec" && t.Target == nil && (c.cfg.Work == "" || c.cfg.RequireProject || len(c.cfg.Projects) > 0) && t.Spec == "" {
+					t.State = "workspace"
+				} else if t.Question != "" {
 					t.State = "question"
 					t.Pending = newID()
 				} else if t.Stage == "spec" && t.Spec != "" && !t.approvedSpec() || t.Stage == "plan" && t.Plan != "" && !t.canWrite() {
@@ -211,15 +219,35 @@ func (c *crew) accept(in crewInput) error {
 			if t.Stage != "chat" && t.State != "done" {
 				return reply(c.text.T(core.MsgCrewBusy))
 			}
-			if t.State == "done" {
+			name, branch, goal, ok := taskSelection(strings.TrimSpace(strings.TrimPrefix(s, "/task ")))
+			if !ok {
+				return reply(c.text.Tf(core.MsgCrewProjects, c.projectList()))
+			}
+			target := t.Target
+			if name != "" || branch != "" || target == nil || t.State == "done" {
+				target, err = c.chooseTarget(name, branch)
+				if err != nil || target == nil && branch != "" {
+					return reply(c.text.Tf(core.MsgCrewTargetInvalid, c.projectList()))
+				}
+			}
+			if t.State == "done" || changedTarget(t.Target, target) {
 				if err = archive(tx, t); err != nil {
 					return err
 				}
 				t = &crewTask{ID: newID()[:12], Owner: in.User, Engine: t.Engine}
 			}
-			s = strings.TrimSpace(strings.TrimPrefix(s, "/task "))
+			t.Target = target
+			s = goal
 			t.Stage = "spec"
-			t.Goal = s
+			t.Goal = goal
+			if t.Target == nil && (c.cfg.Work == "" || c.cfg.RequireProject || len(c.cfg.Projects) > 0) {
+				t.State = "workspace"
+				t.History = append(t.History, crewTurn{"user", s})
+				if err := c.save(tx, t); err != nil {
+					return err
+				}
+				return reply(c.text.Tf(core.MsgCrewProjects, c.projectList()))
+			}
 		} else if strings.HasPrefix(s, "/") {
 			return reply(c.text.T(core.MsgCrewHelp))
 		}
@@ -248,6 +276,45 @@ func (c *crew) accept(in crewInput) error {
 		c.cancel()
 	}
 	return err
+}
+
+func changedTarget(old, next *crewTarget) bool {
+	return old != nil && (next == nil || old.Repo != next.Repo || old.Branch != next.Branch || old.Base != next.Base || old.Prepared != next.Prepared)
+}
+
+func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, reply func(string) error) error {
+	if input == "" || input == "/status" {
+		return c.save(tx, t)
+	}
+	if t.Stage != "chat" && t.State != "workspace" {
+		return reply(c.text.T(core.MsgCrewTargetLocked))
+	}
+	if t.State == "paused" {
+		return reply(c.text.T(core.MsgCrewStopped))
+	}
+	selection := strings.Fields(strings.TrimPrefix(input, "/project "))
+	if len(selection) < 1 || len(selection) > 2 || !projectName.MatchString(selection[0]) {
+		return reply(c.text.Tf(core.MsgCrewProjects, c.projectList()))
+	}
+	branch := ""
+	if len(selection) == 2 {
+		branch = selection[1]
+	}
+	target, err := c.chooseTarget(selection[0], branch)
+	if err != nil || target == nil {
+		return reply(c.text.Tf(core.MsgCrewTargetInvalid, c.projectList()))
+	}
+	if t.Stage == "chat" && changedTarget(t.Target, target) {
+		if err = archive(tx, t); err != nil {
+			return err
+		}
+		t = &crewTask{ID: newID()[:12], Owner: t.Owner, Engine: t.Engine, Stage: "chat", State: "idle"}
+	}
+	t.Target = target
+	if t.State == "workspace" {
+		t.State = "queued"
+	}
+	return c.save(tx, t)
 }
 
 func (c *crew) decide(tx *sql.Tx, t *crewTask, in crewInput, s string, reply func(string) error) error {

@@ -74,11 +74,15 @@ func (c *crew) update(t *crewTask, model, step string) {
 
 func (c *crew) ask(ctx context.Context, t *crewTask) (agentAnswer, error) {
 	var answer agentAnswer
-	opts := map[string]any{"work_dir": c.cfg.Work}
+	root, err := c.prepareWorkspace(ctx, t)
+	if err != nil {
+		return answer, err
+	}
+	opts := map[string]any{"work_dir": root}
 	agentName := t.Engine
 	switch t.Engine {
 	case "codex":
-		opts["cmd"] = []any{c.cfg.Codex}
+		opts["cmd"] = t.agentCommand(c.cfg.Codex, false)
 		opts["backend"] = "app_server"
 		opts["mode"] = "suggest"
 		if t.canWrite() {
@@ -86,7 +90,7 @@ func (c *crew) ask(ctx context.Context, t *crewTask) (agentAnswer, error) {
 		}
 	case "claude":
 		agentName = "claudecode"
-		opts["cmd"] = []any{c.cfg.Claude}
+		opts["cmd"] = t.agentCommand(c.cfg.Claude, true)
 		opts["mode"] = "plan"
 		if t.canWrite() {
 			opts["mode"] = "acceptEdits"

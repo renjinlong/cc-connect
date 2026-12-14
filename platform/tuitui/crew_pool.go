@@ -208,7 +208,11 @@ func (c *crew) patrol(ctx context.Context, t *crewTask) (result agentAnswer, err
 	if !t.canWrite() {
 		return result, errors.New("no approved plan")
 	}
-	args, err := patrolTargets(c.cfg.Work, t.Tests)
+	root, err := c.prepareWorkspace(ctx, t)
+	if err != nil {
+		return result, err
+	}
+	args, err := patrolTargets(root, t.Tests)
 	if err != nil {
 		return result, err
 	}
@@ -248,7 +252,7 @@ func (c *crew) patrol(ctx context.Context, t *crewTask) (result agentAnswer, err
 	run, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(run, "patrol", append([]string{"test", "--device", serial}, args...)...)
-	cmd.Dir = c.cfg.Work
+	cmd.Dir = root
 	cmd.Env = append(deviceEnvironment(), "ANDROID_SERIAL="+serial)
 	cmd.Stdout = file
 	cmd.Stderr = file

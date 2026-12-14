@@ -13,7 +13,11 @@ Under the existing TuiTui platform options, set `group_policy = "disabled"`,
 Keep the bot credentials in the service environment. The JSON keys are:
 
 - `Employee`: unique display ID. `Language`: en, zh, zh-TW, ja or es.
-- `DB`: absolute private SQLite filename. `Work`: absolute checkout root.
+- `DB`: absolute private SQLite filename. `Work`: optional legacy checkout.
+- `Projects`: named presets with local Git roots (`Work`), source refs (`Branch`),
+  and optional `Prepared` checkouts. `DefaultProject` is optional. `RequireProject`
+  requests a project for every new task without changing older tasks. A prepared
+  multi-repository checkout can specify trusted sibling paths in `AdditionalRoots`.
 - `Codex`, `Claude`: absolute executable paths. Use wrappers that remove bot
   credentials and any inherited control-plane tokens before starting the CLI.
 - `Pool` and `AgentFile`: optional private JSON paths. The former contains a
@@ -24,7 +28,14 @@ Keep the bot credentials in the service environment. The JSON keys are:
 
 ## Private conversation
 
-Send `/task <goal>` to open a development request. Ordinary chat is read-only.
+Send /task <goal> to open a development request. Ordinary chat is read-only.
+Use /projects to list names, or /project <name> [branch] to select a target when
+asked. You can also send /task --project <name> --branch <branch> <goal>. A task
+keeps its target through approval, engine changes, Patrol, and restarts.
+Start a new conversation to change an active task's repository or source branch.
+For ordinary project presets, each task gets a worktree and a local development
+branch from the selected ref already present on the worker. No URL from chat
+is cloned. Prepared presets reuse their layout and refuse a branch mismatch.
 Each action has an employee, conversation, actor, and event ID. The dispatcher
 commits the action in SQLite before ACK. Only the owner may continue a request.
 Answer questions in the active conversation or use `/reply <question-id> <text>`.

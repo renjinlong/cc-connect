@@ -794,7 +794,42 @@ const (
 	MsgCrewHelp         MsgKey = "crew_help"
 )
 
+const (
+	MsgCrewProjects      MsgKey = "crew_projects"
+	MsgCrewTargetInvalid MsgKey = "crew_targetinvalid"
+	MsgCrewTargetLocked  MsgKey = "crew_targetlocked"
+	MsgCrewTargetWaiting MsgKey = "crew_targetwaiting"
+)
+
 var messages = map[MsgKey]map[Language]string{
+	MsgCrewProjects: {
+		LangEnglish:            "Select /project <name> [branch]. Configured projects: %s",
+		LangChinese:            "请选择仓库：/project 项目名 [分支]。已登记：%s",
+		LangTraditionalChinese: "請選擇儲存庫：/project 專案名 [分支]。已登記：%s",
+		LangJapanese:           "/project プロジェクト [ブランチ] で選択。登録済み: %s",
+		LangSpanish:            "Elige /project <nombre> [rama]. Proyectos: %s",
+	},
+	MsgCrewTargetInvalid: {
+		LangEnglish:            "That project or branch is unavailable. Check /projects: %s",
+		LangChinese:            "这个项目或分支不可用。用 /projects 查看已登记项目：%s",
+		LangTraditionalChinese: "此專案或分支無法使用。透過 /projects 查看：%s",
+		LangJapanese:           "プロジェクトまたはブランチが無効です。/projects: %s",
+		LangSpanish:            "Proyecto o rama no disponible. Consulta /projects: %s",
+	},
+	MsgCrewTargetLocked: {
+		LangEnglish:            "This task already has a fixed target. Start another with /new.",
+		LangChinese:            "这个任务已锁定仓库和分支，请用 /new 启动另一项任务。",
+		LangTraditionalChinese: "此任務已鎖定儲存庫及分支，請用 /new 開新任務。",
+		LangJapanese:           "このタスクの対象は固定済みです。/new で新規作成。",
+		LangSpanish:            "La tarea tiene un destino fijo. Inicia otra con /new.",
+	},
+	MsgCrewTargetWaiting: {
+		LangEnglish:            "Awaiting project and branch",
+		LangChinese:            "等待选择仓库和分支",
+		LangTraditionalChinese: "等待選擇儲存庫及分支",
+		LangJapanese:           "プロジェクトとブランチの選択待ち",
+		LangSpanish:            "Esperando proyecto y rama",
+	},
 	MsgCrewBusy: {
 		LangEnglish:            "This employee is busy. Use /status or wait.",
 		LangChinese:            "该员工正忙，请稍后再试或发送 /status。",

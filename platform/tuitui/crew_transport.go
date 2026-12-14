@@ -101,7 +101,7 @@ func (p *Platform) persistFrame(data []byte, frame *tuituiFrame) error {
 }
 
 func (c *crew) render(t *crewTask) map[string]any {
-	label := map[string]core.MsgKey{"review": core.MsgCrewReview, "question": core.MsgCrewQuestion, "paused": core.MsgCrewStopped, "running": core.MsgCrewRunning, "queued": core.MsgCrewQueued, "idle": core.MsgCrewIdle, "done": core.MsgCrewDone}
+	label := map[string]core.MsgKey{"workspace": core.MsgCrewTargetWaiting, "review": core.MsgCrewReview, "question": core.MsgCrewQuestion, "paused": core.MsgCrewStopped, "running": core.MsgCrewRunning, "queued": core.MsgCrewQueued, "idle": core.MsgCrewIdle, "done": core.MsgCrewDone}
 	model := firstNonEmpty(t.Model, c.text.T(core.MsgCrewUnknown))
 	title := fmt.Sprintf("%s · %s · %s", t.Engine, model, t.ID)
 	if t.NextEngine != "" {
@@ -114,7 +114,14 @@ func (c *crew) render(t *crewTask) map[string]any {
 	if t.State == "running" {
 		status += " · " + time.Since(time.Unix(t.Started, 0)).Truncate(time.Second).String()
 	}
-	content := strings.Join(nonEmpty([]string{short(t.Goal, 130), t.Progress, short(t.Question, 220)}), "\n")
+	project := ""
+	if t.Target != nil {
+		project = t.Target.Name + " · " + t.Target.Branch
+	}
+	if t.State == "workspace" {
+		project = c.text.Tf(core.MsgCrewProjects, c.projectList())
+	}
+	content := strings.Join(nonEmpty([]string{project, short(t.Goal, 130), t.Progress, short(t.Question, 220)}), "\n")
 	var actions []map[string]any
 	button := func(cmd, token string, k core.MsgKey) {
 		actions = append(actions, map[string]any{"name": cmd, "text": c.text.T(k), "value": actionValue{Command: cmd, Token: token}})
