@@ -701,17 +701,20 @@ func (s *appServerSession) stageImages(prompt string, images []core.ImageAttachm
 		return prompt, nil, nil
 	}
 
-	imgDir := filepath.Join(s.workDir, ".cc-connect", "images")
-	if err := os.MkdirAll(imgDir, 0o755); err != nil {
-		return "", nil, fmt.Errorf("codex app-server: create image dir: %w", err)
-	}
-
 	imagePaths := make([]string, 0, len(images))
 	for i, img := range images {
+		imgDir := filepath.Join(s.workDir, ".cc-connect", "images")
+		mode, dirMode := os.FileMode(0o644), os.FileMode(0o755)
+		if img.TransientDir != "" {
+			imgDir, mode, dirMode = img.TransientDir, 0o600, 0o700
+		}
+		if err := os.MkdirAll(imgDir, dirMode); err != nil {
+			return "", nil, fmt.Errorf("codex app-server: create image dir: %w", err)
+		}
 		ext := codexImageExt(img.MimeType)
 		fname := fmt.Sprintf("img_%d_%d%s", time.Now().UnixMilli(), i, ext)
 		fpath := filepath.Join(imgDir, fname)
-		if err := os.WriteFile(fpath, img.Data, 0o644); err != nil {
+		if err := os.WriteFile(fpath, img.Data, mode); err != nil {
 			return "", nil, fmt.Errorf("codex app-server: save image: %w", err)
 		}
 		imagePaths = append(imagePaths, fpath)

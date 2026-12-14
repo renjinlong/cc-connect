@@ -2,7 +2,7 @@
 
 This is an optional, single-employee workflow. When disabled, the existing TuiTui
 adapter and normal cc-connect session routing are unchanged. When enabled, it
-owns private text conversations and interactive callbacks on that bot. It calls
+owns private text/image conversations and interactive callbacks on that bot. It calls
 the registered Codex and Claude Code agent adapters, not an additional public API.
 Use a dedicated checkout and an explicit list of trusted accounts. Do not attach
 the same bot or database to multiple processes.
@@ -58,6 +58,16 @@ applies after the current run. `/status` refreshes the card; `/stop` pauses.
 before resuming. `/clear_cur` and `/clear` clear one or all of the sender's
 conversations for this employee, not audit records, third-party chat logs,
 project files, or evidence. Stop active execution before clearing.
+
+## Images in private chat
+
+Send an image with a caption, or send the image by itself. The controller
+commits the accepted turn before downloading its attachments and passes the
+image bytes alongside the prompt. Images must come from the platform
+attachment fields; an image link pasted into a message is not fetched.
+The active backend and model must support image inputs. A failed download is
+reported separately instead of sending a text-only request. Images are not
+queued as supplements while another turn is active.
 
 ## Device tests
 

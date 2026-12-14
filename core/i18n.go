@@ -802,6 +802,11 @@ const (
 	MsgCrewApproveMR       MsgKey = "crew_approvemr"
 	MsgCrewDeliveryPending MsgKey = "crew_deliverypending"
 	MsgCrewMRReceipt       MsgKey = "crew_mrreceipt"
+	MsgCrewImageLimit      MsgKey = "crew_imagelimit"
+	MsgCrewImagePrompt     MsgKey = "crew_imageprompt"
+	MsgCrewImageReading    MsgKey = "crew_imagereading"
+	MsgCrewImageFailed     MsgKey = "crew_imagefailed"
+	MsgCrewImageBusy       MsgKey = "crew_imagebusy"
 	MsgCrewRunning         MsgKey = "crew_running"
 	MsgCrewReview          MsgKey = "crew_review"
 	MsgCrewQuestion        MsgKey = "crew_question"
@@ -1063,6 +1068,41 @@ var messages = map[MsgKey]map[Language]string{
 		LangTraditionalChinese: "MR !%d · %s · 流水線：%s",
 		LangJapanese:           "MR !%d · %s · パイプライン：%s",
 		LangSpanish:            "MR !%d · %s · pipeline: %s",
+	},
+	MsgCrewImageLimit: {
+		LangEnglish:            "Send at most 8 images in one message.",
+		LangChinese:            "一条消息最多发送 8 张图片。",
+		LangTraditionalChinese: "一則訊息最多傳送 8 張圖片。",
+		LangJapanese:           "1 メッセージにつき画像は 8 枚までです。",
+		LangSpanish:            "Envía hasta 8 imágenes por mensaje.",
+	},
+	MsgCrewImagePrompt: {
+		LangEnglish:            "Please look at the attached images.",
+		LangChinese:            "请看一下我发的图片。",
+		LangTraditionalChinese: "請看一下我傳的圖片。",
+		LangJapanese:           "添付画像を確認してください。",
+		LangSpanish:            "Revisa las imágenes adjuntas.",
+	},
+	MsgCrewImageReading: {
+		LangEnglish:            "Loading the attached images",
+		LangChinese:            "正在获取图片附件",
+		LangTraditionalChinese: "正在取得圖片附件",
+		LangJapanese:           "添付画像を取得中",
+		LangSpanish:            "Obteniendo las imágenes adjuntas",
+	},
+	MsgCrewImageFailed: {
+		LangEnglish:            "I received the image attachment but could not load it. Please resend it as a PNG or JPEG.",
+		LangChinese:            "收到了图片附件，但没能读取。请重新发送 PNG 或 JPEG 图片。",
+		LangTraditionalChinese: "已收到圖片附件，但無法讀取。請重傳 PNG 或 JPEG 圖片。",
+		LangJapanese:           "添付画像を読み込めませんでした。PNG または JPEG で再送してください。",
+		LangSpanish:            "Recibí la imagen, pero no pude cargarla. Reenvíala en PNG o JPEG.",
+	},
+	MsgCrewImageBusy: {
+		LangEnglish:            "Images are not queued as supplements. Please resend after the current operation finishes.",
+		LangChinese:            "图片不会作为补充消息排队，请在当前操作结束后再发。",
+		LangTraditionalChinese: "圖片不會作為補充訊息排隊，請在目前操作結束後重傳。",
+		LangJapanese:           "画像は補足キューに入りません。現在の処理が終わってから再送してください。",
+		LangSpanish:            "Las imágenes no se ponen en cola. Reenvíalas cuando termine la operación.",
 	},
 	MsgCrewRunning: {
 		LangEnglish:            "Running",

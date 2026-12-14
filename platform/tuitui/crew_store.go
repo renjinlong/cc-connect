@@ -1,6 +1,7 @@
 package tuitui
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -28,15 +29,19 @@ type crewConfig struct {
 	RequireProject                                               bool
 }
 type crew struct {
-	cfg       crewConfig
-	db        *sql.DB
-	text      *core.I18n
-	mu        sync.Mutex
-	activeRun string
-	cancel    func()
-	wake      chan struct{}
+	cfg        crewConfig
+	db         *sql.DB
+	text       *core.I18n
+	mu         sync.Mutex
+	activeRun  string
+	cancel     func()
+	loadImages func(context.Context, []string) ([]core.ImageAttachment, error)
+	wake       chan struct{}
 }
-type crewInput struct{ ID, Key, User, Text, CardID string }
+type crewInput struct {
+	ID, Key, User, Text, CardID string
+	Images                      []string
+}
 type crewTurn struct{ Role, Text string }
 type crewTask struct {
 	// A missing field (including legacy tasks) always means manual review.
@@ -47,6 +52,7 @@ type crewTask struct {
 	Goal, Spec, Plan, SpecHash, PlanHash                           string
 	Version                                                        int
 	History                                                        []crewTurn
+	ImageURLs                                                      []string `json:",omitempty"`
 	Tests                                                          []string
 	MRAllowed, DeliverRequested                                    bool
 	Started                                                        int64

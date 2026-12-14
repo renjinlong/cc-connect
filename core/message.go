@@ -97,6 +97,9 @@ type ImageAttachment struct {
 	MimeType string // e.g. "image/png", "image/jpeg"
 	Data     []byte // raw image bytes
 	FileName string // original filename (optional)
+	// TransientDir is an optional private, caller-owned staging directory.
+	// When set, agents must not save the image into the project checkout.
+	TransientDir string `json:"-"`
 }
 
 // FileAttachment represents a file (PDF, doc, spreadsheet, etc.) sent by the user.

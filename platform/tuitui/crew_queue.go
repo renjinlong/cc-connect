@@ -11,6 +11,9 @@ import (
 )
 
 func (c *crew) enqueueInput(tx *sql.Tx, t *crewTask, in crewInput, text string, reply func(string) error) error {
+	if len(in.Images) > 0 {
+		return reply(c.text.T(core.MsgCrewImageBusy))
+	}
 	kind := "supplement"
 	message := core.MsgCrewQueuedInput
 	if strings.HasPrefix(text, "/task ") || taskWords.MatchString(text) {

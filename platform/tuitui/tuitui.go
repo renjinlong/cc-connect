@@ -194,6 +194,7 @@ func (p *Platform) Start(handler core.MessageHandler) error {
 			cancel()
 			return fmt.Errorf("open mobile crew: %w", err)
 		}
+		p.crew.loadImages = p.fetchCrewImages
 		p.crewWG.Add(2)
 		go func() { defer p.crewWG.Done(); p.crew.runJobs(ctx) }()
 		go p.serveCrew(ctx)

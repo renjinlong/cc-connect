@@ -61,6 +61,14 @@ func (c *crew) accept(in crewInput) error {
 		}
 		reply := func(s string) error { return enqueue(tx, notice{User: in.User, Body: s}) }
 		s := strings.TrimSpace(in.Text)
+		if len(in.Images) > 0 {
+			if len(in.Images) > maxCrewImages {
+				return reply(c.text.T(core.MsgCrewImageLimit))
+			}
+			if s == "" {
+				s = c.text.T(core.MsgCrewImagePrompt)
+			}
+		}
 		if s == "/queue" {
 			return c.showQueue(tx, in.User, reply)
 		}
@@ -209,13 +217,13 @@ func (c *crew) accept(in crewInput) error {
 			}
 		}
 		if name, question, ok := workspaceSwitch(s); ok {
-			return c.selectWorkspace(tx, t, name, "", question, reply)
+			return c.selectWorkspace(tx, t, name, "", question, in.Images, reply)
 		}
 		if t.State == "workspace" || strings.HasPrefix(s, "/project ") {
-			return c.selectProject(tx, t, s, reply)
+			return c.selectProject(tx, t, s, in.Images, reply)
 		}
 		if t.WorkspaceQuestion != "" && t.Stage == "chat" && s != "" && !strings.HasPrefix(s, "/") {
-			return c.selectProject(tx, t, s, reply)
+			return c.selectProject(tx, t, s, in.Images, reply)
 		}
 		if s == "" || s == "/status" || s == "/model" {
 			return c.save(tx, t)
@@ -289,6 +297,7 @@ func (c *crew) accept(in crewInput) error {
 			t.Stage = "spec"
 			t.AutoAdvance = c.automaticEnabled()
 			t.Goal = goal
+			t.ImageURLs = in.Images
 			t.DevelopmentID = newID()[:12]
 			if queueID != "" {
 				if _, err = tx.Exec("DELETE FROM crew_queue WHERE id=?", queueID); err != nil {
@@ -331,6 +340,7 @@ func (c *crew) accept(in crewInput) error {
 				return err
 			}
 		}
+		t.ImageURLs = in.Images
 		t.State = "queued"
 		t.Pending = ""
 		t.Question = ""
@@ -348,7 +358,7 @@ func changedTarget(old, next *crewTarget) bool {
 	return old != nil && (next == nil || old.Repo != next.Repo || old.Branch != next.Branch || old.Base != next.Base || old.Prepared != next.Prepared)
 }
 
-func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, reply func(string) error) error {
+func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, images []string, reply func(string) error) error {
 	if input == "" || input == "/status" {
 		return c.save(tx, t)
 	}
@@ -366,10 +376,10 @@ func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, reply func(s
 	if len(selection) == 2 {
 		branch = selection[1]
 	}
-	return c.selectWorkspace(tx, t, selection[0], branch, "", reply)
+	return c.selectWorkspace(tx, t, selection[0], branch, "", images, reply)
 }
 
-func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question string, reply func(string) error) error {
+func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question string, images []string, reply func(string) error) error {
 	if t.Stage != "chat" && t.State != "workspace" {
 		return reply(c.text.T(core.MsgCrewTargetLocked))
 	}
@@ -380,11 +390,15 @@ func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question s
 	if err != nil || target == nil {
 		if question != "" && t.Stage == "chat" {
 			t.WorkspaceQuestion = question
+			t.ImageURLs = images
 			if err = c.save(tx, t); err != nil {
 				return err
 			}
 		}
 		return reply(c.text.Tf(core.MsgCrewTargetInvalid, c.projectList()))
+	}
+	if len(images) == 0 && t.WorkspaceQuestion != "" {
+		images = t.ImageURLs
 	}
 	question = firstNonEmpty(question, t.WorkspaceQuestion)
 	t.WorkspaceQuestion = ""
@@ -395,6 +409,12 @@ func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question s
 		t = &crewTask{ID: newID()[:12], Owner: t.Owner, Engine: t.Engine, Stage: "chat", State: "idle"}
 	}
 	t.Target = target
+	if len(images) > 0 {
+		t.ImageURLs = images
+		if question == "" && t.Stage == "chat" {
+			question = c.text.T(core.MsgCrewImagePrompt)
+		}
+	}
 	if t.State == "workspace" {
 		t.State = "queued"
 	} else if question != "" {

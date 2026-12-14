@@ -1589,24 +1589,26 @@ func (cs *claudeSession) Send(prompt string, messageID string, images []core.Ima
 	}
 
 	attachDir := filepath.Join(cs.workDir, ".cc-connect", "attachments")
-	if err := os.MkdirAll(attachDir, 0o755); err != nil {
-		slog.Warn("claudeSession: mkdir attachments failed", "error", err, "path", attachDir)
-	}
 
 	var parts []map[string]any
 	var savedPaths []string
 
 	// Save and encode images
 	for i, img := range images {
-		ext := core.ExtFromMime(img.MimeType)
-		fname := fmt.Sprintf("img_%d_%d%s", time.Now().UnixMilli(), i, ext)
-		fpath := filepath.Join(attachDir, fname)
-		if err := os.WriteFile(fpath, img.Data, 0o644); err != nil {
-			slog.Error("claudeSession: save image failed", "error", err)
-			continue
+		if img.TransientDir == "" {
+			if err := os.MkdirAll(attachDir, 0o755); err != nil {
+				slog.Warn("claudeSession: mkdir attachments failed", "error", err)
+			}
+			ext := core.ExtFromMime(img.MimeType)
+			fname := fmt.Sprintf("img_%d_%d%s", time.Now().UnixMilli(), i, ext)
+			fpath := filepath.Join(attachDir, fname)
+			if err := os.WriteFile(fpath, img.Data, 0o644); err != nil {
+				slog.Error("claudeSession: save image failed", "error", err)
+				continue
+			}
+			savedPaths = append(savedPaths, fpath)
+			slog.Debug("claudeSession: image saved", "path", fpath, "size", len(img.Data))
 		}
-		savedPaths = append(savedPaths, fpath)
-		slog.Debug("claudeSession: image saved", "path", fpath, "size", len(img.Data))
 
 		mimeType := img.MimeType
 		if mimeType == "" {

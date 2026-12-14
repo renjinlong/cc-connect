@@ -49,7 +49,8 @@ func (p *Platform) crewInput(data []byte, frame *tuituiFrame) (crewInput, bool) 
 	in := crewInput{}
 	switch body.Event {
 	case "single_chat":
-		if text == "" {
+		in.Images = crewImageURLs(body.Data)
+		if text == "" && len(in.Images) == 0 {
 			return in, false
 		}
 	case "interactive_action":
