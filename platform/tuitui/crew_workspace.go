@@ -15,6 +15,7 @@ import (
 )
 
 type crewProject struct {
+	Aliases         []string
 	Work            string
 	Branch          string
 	Prepared        bool
@@ -29,6 +30,47 @@ type crewTarget struct {
 
 var projectName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 var branchName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]{0,159}$`)
+var switchWork = regexp.MustCompile(`^(?:请帮我|请|帮我)?\s*(?:切换到|切换至|切到|进入)\s*([^，,。？！?\r\n]+?)(?:的)?\s*工作区[，,。:：\s]*(.*)$`)
+
+func workspaceSwitch(text string) (name, question string, ok bool) {
+	parts := switchWork.FindStringSubmatch(text)
+	if len(parts) != 3 {
+		return "", "", false
+	}
+	return strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2]), true
+}
+
+func validateProjectAliases(projects map[string]crewProject) error {
+	names := map[string]bool{"default": true}
+	for name := range projects {
+		names[strings.ToLower(name)] = true
+	}
+	for _, p := range projects {
+		for _, alias := range p.Aliases {
+			key := strings.ToLower(strings.TrimSpace(alias))
+			if key == "" || names[key] || strings.HasPrefix(key, "/") {
+				return errors.New("mobile crew: empty, ambiguous or invalid project alias")
+			}
+			names[key] = true
+		}
+	}
+	return nil
+}
+
+func (c *crew) canonicalProject(name string) string {
+	if _, ok := c.preset(name); ok {
+		return name
+	}
+	for id, project := range c.cfg.Projects {
+		for _, alias := range project.Aliases {
+			if strings.EqualFold(strings.TrimSpace(alias), name) {
+				return id
+			}
+		}
+	}
+	return name
+}
+
 var crewTaskID = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 func crewGit(ctx context.Context, dir string, args ...string) (string, error) {

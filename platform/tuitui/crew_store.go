@@ -38,7 +38,7 @@ type crewTurn struct{ Role, Text string }
 type crewTask struct {
 	Target                                                         *crewTarget
 	ID, Owner, Engine, Model, Stage, State, Run, Pending, Question string
-	NextEngine                                                     string
+	NextEngine, CardTurn                                           string
 	Goal, Spec, Plan, SpecHash, PlanHash                           string
 	Version                                                        int
 	History                                                        []crewTurn
@@ -63,6 +63,21 @@ func digest(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
+
+// Keep a conversation ID across follow-ups, without hiding new turns in old cards.
+func (t *crewTask) cardKey() string {
+	if t.CardTurn == "" {
+		return t.ID
+	}
+	return t.ID + ":" + t.CardTurn
+}
+func (t *crewTask) beginCard(tx *sql.Tx) error {
+	if _, err := tx.Exec("DELETE FROM cards WHERE task=?", t.cardKey()); err != nil {
+		return err
+	}
+	t.CardTurn = newID()
+	return nil
+}
 func (t *crewTask) approvedSpec() bool {
 	return t.Spec != "" && t.SpecHash == digest(t.Spec)
 }
@@ -72,6 +87,9 @@ func (t *crewTask) canWrite() bool {
 func openCrew(cfg crewConfig) (*crew, error) {
 	if !filepath.IsAbs(cfg.DB) || cfg.Work != "" && !filepath.IsAbs(cfg.Work) || cfg.Employee == "" {
 		return nil, errors.New("mobile crew: require an absolute DB path and employee; a configured work path must be absolute")
+	}
+	if err := validateProjectAliases(cfg.Projects); err != nil {
+		return nil, err
 	}
 	for name, p := range cfg.Projects {
 		if !projectName.MatchString(name) || !filepath.IsAbs(p.Work) || len(p.AdditionalRoots) > 0 && !p.Prepared {

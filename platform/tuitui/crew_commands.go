@@ -94,7 +94,7 @@ func (c *crew) accept(in crewInput) error {
 		}
 		if in.CardID != "" {
 			var cardID string
-			if t == nil || tx.QueryRow("SELECT msg FROM cards WHERE task=?", t.ID).Scan(&cardID) != nil || cardID != in.CardID {
+			if t == nil || tx.QueryRow("SELECT msg FROM cards WHERE task=?", t.cardKey()).Scan(&cardID) != nil || cardID != in.CardID {
 				return reply(c.text.T(core.MsgCrewStale))
 			}
 		}
@@ -168,6 +168,9 @@ func (c *crew) accept(in crewInput) error {
 				s = strings.TrimSpace(strings.TrimPrefix(s, "/new"))
 			}
 		}
+		if name, question, ok := workspaceSwitch(s); ok {
+			return c.selectWorkspace(tx, t, name, "", question, reply)
+		}
 		if t.State == "workspace" || strings.HasPrefix(s, "/project ") {
 			return c.selectProject(tx, t, s, reply)
 		}
@@ -213,6 +216,7 @@ func (c *crew) accept(in crewInput) error {
 		if t.State == "review" {
 			return reply(c.text.Tf(core.MsgCrewUseCode, t.Pending))
 		}
+		freshCard := t.Stage == "chat" || t.State == "done"
 		if strings.HasPrefix(s, "/patrol ") && t.canWrite() {
 			t.Tests = strings.Fields(strings.TrimPrefix(s, "/patrol "))
 		} else if strings.HasPrefix(s, "/task ") || taskWords.MatchString(s) && (t.Stage == "chat" || t.State == "done") {
@@ -242,6 +246,11 @@ func (c *crew) accept(in crewInput) error {
 			t.Goal = goal
 			if t.Target == nil && (c.cfg.Work == "" || c.cfg.RequireProject || len(c.cfg.Projects) > 0) {
 				t.State = "workspace"
+				if freshCard {
+					if err := t.beginCard(tx); err != nil {
+						return err
+					}
+				}
 				t.History = append(t.History, crewTurn{"user", s})
 				if err := c.save(tx, t); err != nil {
 					return err
@@ -262,6 +271,11 @@ func (c *crew) accept(in crewInput) error {
 		}
 		if t.State == "question" {
 			if _, err = tx.Exec("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?)", t.Pending, t.ID, t.Stage, t.Version, digest(t.Question), in.User, "answered", in.ID, time.Now().Unix()); err != nil {
+				return err
+			}
+		}
+		if freshCard {
+			if err := t.beginCard(tx); err != nil {
 				return err
 			}
 		}
@@ -293,18 +307,28 @@ func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, reply func(s
 		return reply(c.text.T(core.MsgCrewStopped))
 	}
 	selection := strings.Fields(strings.TrimPrefix(input, "/project "))
-	if len(selection) < 1 || len(selection) > 2 || !projectName.MatchString(selection[0]) {
+	if len(selection) < 1 || len(selection) > 2 {
 		return reply(c.text.Tf(core.MsgCrewProjects, c.projectList()))
 	}
 	branch := ""
 	if len(selection) == 2 {
 		branch = selection[1]
 	}
-	target, err := c.chooseTarget(selection[0], branch)
+	return c.selectWorkspace(tx, t, selection[0], branch, "", reply)
+}
+
+func (c *crew) selectWorkspace(tx *sql.Tx, t *crewTask, name, branch, question string, reply func(string) error) error {
+	if t.Stage != "chat" && t.State != "workspace" {
+		return reply(c.text.T(core.MsgCrewTargetLocked))
+	}
+	if t.State == "paused" {
+		return reply(c.text.T(core.MsgCrewStopped))
+	}
+	target, err := c.chooseTarget(c.canonicalProject(name), branch)
 	if err != nil || target == nil {
 		return reply(c.text.Tf(core.MsgCrewTargetInvalid, c.projectList()))
 	}
-	if t.Stage == "chat" && changedTarget(t.Target, target) {
+	if t.Stage == "chat" && (changedTarget(t.Target, target) || t.Target == nil && len(t.History) > 0) {
 		if err = archive(tx, t); err != nil {
 			return err
 		}
@@ -313,6 +337,15 @@ func (c *crew) selectProject(tx *sql.Tx, t *crewTask, input string, reply func(s
 	t.Target = target
 	if t.State == "workspace" {
 		t.State = "queued"
+	} else if question != "" {
+		if err := t.beginCard(tx); err != nil {
+			return err
+		}
+		t.State = "queued"
+		t.Question = ""
+		t.Pending = ""
+		t.Progress = ""
+		t.History = append(t.History, crewTurn{"user", question})
 	}
 	return c.save(tx, t)
 }
@@ -377,7 +410,7 @@ func archive(tx *sql.Tx, t *crewTask) error {
 func clearTasks(tx *sql.Tx, user string, all bool) error {
 	for _, query := range []string{
 		"DELETE FROM outbox WHERE user=? AND (? OR task IN (SELECT id FROM tasks WHERE active=1))",
-		"DELETE FROM cards WHERE task IN (SELECT id FROM tasks WHERE owner=? AND (? OR active=1))",
+		"DELETE FROM cards WHERE EXISTS (SELECT 1 FROM tasks WHERE owner=? AND (? OR active=1) AND (cards.task=id OR substr(cards.task,1,length(id)+1)=id||':'))",
 		"DELETE FROM tasks WHERE owner=? AND (? OR active=1)",
 	} {
 		if _, err := tx.Exec(query, user, all); err != nil {

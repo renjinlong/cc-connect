@@ -121,7 +121,16 @@ func (c *crew) render(t *crewTask) map[string]any {
 	if t.State == "workspace" {
 		project = c.text.Tf(core.MsgCrewProjects, c.projectList())
 	}
-	content := strings.Join(nonEmpty([]string{project, short(t.Goal, 130), t.Progress, short(t.Question, 220)}), "\n")
+	goal := t.Goal
+	if goal == "" && t.Stage == "chat" {
+		for i := len(t.History) - 1; i >= 0; i-- {
+			if t.History[i].Role == "user" {
+				goal = t.History[i].Text
+				break
+			}
+		}
+	}
+	content := strings.Join(nonEmpty([]string{project, short(goal, 130), t.Progress, short(t.Question, 220)}), "\n")
 	var actions []map[string]any
 	button := func(cmd, token string, k core.MsgKey) {
 		actions = append(actions, map[string]any{"name": cmd, "text": c.text.T(k), "value": actionValue{Command: cmd, Token: token}})
@@ -198,7 +207,7 @@ func (p *Platform) dispatchNotice(ctx context.Context, n notice) error {
 		return err
 	}
 	var existing string
-	err = c.db.QueryRow("SELECT msg FROM cards WHERE task=?", t.ID).Scan(&existing)
+	err = c.db.QueryRow("SELECT msg FROM cards WHERE task=?", t.cardKey()).Scan(&existing)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -207,7 +216,7 @@ func (p *Platform) dispatchNotice(ctx context.Context, n notice) error {
 		return err
 	}
 	if existing == "" {
-		_, err = c.db.Exec("INSERT OR REPLACE INTO cards SELECT id,? FROM tasks WHERE id=?", id, t.ID)
+		_, err = c.db.Exec("INSERT OR REPLACE INTO cards SELECT ?,? FROM tasks WHERE id=? AND active=1 AND COALESCE(json_extract(payload,'$.CardTurn'),'')=?", t.cardKey(), id, t.ID, t.CardTurn)
 	}
 	return err
 }

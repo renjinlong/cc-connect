@@ -18,6 +18,7 @@ Keep the bot credentials in the service environment. The JSON keys are:
   and optional `Prepared` checkouts. `DefaultProject` is optional. `RequireProject`
   requests a project for every new task without changing older tasks. A prepared
   multi-repository checkout can specify trusted sibling paths in `AdditionalRoots`.
+  `Aliases` optionally gives a preset additional names for workspace selection.
 - `Codex`, `Claude`: absolute executable paths. Use wrappers that remove bot
   credentials and any inherited control-plane tokens before starting the CLI.
 - `Pool` and `AgentFile`: optional private JSON paths. The former contains a
@@ -36,6 +37,8 @@ Start a new conversation to change an active task's repository or source branch.
 For ordinary project presets, each task gets a worktree and a local development
 branch from the selected ref already present on the worker. No URL from chat
 is cloned. Prepared presets reuse their layout and refuse a branch mismatch.
+A new chat turn posts a fresh progress card, then updates that card in place
+until the answer. Development phases update the current task card.
 Each action has an employee, conversation, actor, and event ID. The dispatcher
 commits the action in SQLite before ACK. Only the owner may continue a request.
 Answer questions in the active conversation or use `/reply <question-id> <text>`.
